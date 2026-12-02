@@ -1,7 +1,9 @@
 """Bounded primary-page enrichment for known public catalog sites."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from html import unescape
+import logging
 import re
 from threading import Lock
 from time import monotonic
@@ -9,24 +11,31 @@ from urllib.parse import quote, unquote, urlparse
 import httpx
 from .osint_identity import extract_page_identity, source_key, verify_source
 from .osint_profile import build_place_profile
+from .osint_sources import MIN_CONFIRMED_SOURCES, evidence_url_allowed
 
-_HOSTS = {'wikimapia.org', 'geocaching.su', 'urban3p.ru', 'urban3p.com',
-          'swalker.ru', 'podmoskovnye.ru', 'planetadorog.ru',
-          'ru.wikipedia.org', 'en.wikipedia.org'}
 _cache = OrderedDict()
 _lock = Lock()
+_log = logging.getLogger(__name__)
+_EVIDENCE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='urbex-evidence')
+_BATCH_SIZE = 4
+
+
+@dataclass
+class EvidenceBudget:
+    """Page and waiting-time allowance shared by discovery passes in one report."""
+    remaining_pages: int = 12
+    remaining_seconds: float = 8.0
+    deadline: float | None = None
+    attempted_keys: set[str] = field(default_factory=set)
+    accepted_keys: set[str] = field(default_factory=set)
 
 
 def _fetch(url):
     # Exact allowlist, no redirects/credentials/ports: arbitrary search results
     # cannot make this fetcher follow a redirect into the internal network.
-    parsed = urlparse(url)
-    try:
-        if (parsed.scheme not in {'http', 'https'} or parsed.hostname not in _HOSTS
-                or parsed.username or parsed.password or parsed.port not in {None, 80, 443}):
-            return None
-    except ValueError:
+    if not evidence_url_allowed(url):
         return None
+    parsed = urlparse(url)
     key = source_key(url)
     with _lock:
         cached = _cache.get(key)
@@ -41,7 +50,7 @@ def _fetch(url):
             _cache.move_to_end(key)
             while len(_cache) > 128: _cache.popitem(last=False)
         return evidence
-    if parsed.hostname in {'ru.wikipedia.org', 'en.wikipedia.org'}:
+    if parsed.hostname.removeprefix('www.') in {'ru.wikipedia.org', 'en.wikipedia.org'}:
         evidence = _fetch_wikipedia(url)
         with _lock:
             _cache[key] = (monotonic() + (900 if evidence else 60), evidence)
@@ -76,7 +85,7 @@ def _fetch_wikipedia(url):
         return None
     if not title or ':' in title or len(title) > 200:
         return None
-    host = parsed.hostname
+    host = parsed.hostname.removeprefix('www.')
     headers = {'User-Agent': 'UrbexFinder/1.0 (place photo verification)'}
     try:
         with httpx.Client(timeout=httpx.Timeout(5, connect=3), follow_redirects=False,
@@ -198,31 +207,88 @@ def wikipedia_photos_for_sources(sources, limit=12):
     return photos
 
 
-def enrich_candidates(place, candidates, reference_urls):
+def enrich_candidates(place, candidates, reference_urls, *, budget: EvidenceBudget | None = None):
+    """Verify ranked candidates in batches until enough sources or a shared limit."""
+    budget = budget if budget is not None else EvidenceBudget()
+    started = monotonic()
+    deadline = started + budget.remaining_seconds
+    if budget.deadline is not None:
+        deadline = min(deadline, budget.deadline)
     profile = build_place_profile(place, reference_urls=reference_urls)
     rows = [dict(row) for row in candidates]
     from .wikimapia import is_object_url
-    pending = []
+
+    def update_status(row):
+        key = source_key(row.get('url'))
+        decision = verify_source(place, row, profile=profile)
+        if decision.status == 'accepted':
+            budget.accepted_keys.add(key)
+        return decision.status
+
+    grouped = {}
+    for row in rows:
+        key = source_key(row.get('url'))
+        grouped.setdefault(key, []).append(row)
+    budget.accepted_keys.difference_update(grouped)
+    pending = {}
+    mandatory = set()
     for row in rows:
         url = str(row.get('url') or '')
-        if urlparse(url).hostname not in _HOSTS:
+        status = update_status(row)
+        key = source_key(url)
+        if not evidence_url_allowed(url) or key in budget.attempted_keys or status == 'rejected':
             continue
         identity = row.get('page_identity') or {}
+        if not isinstance(identity, dict) or identity.get('source_key') != key:
+            identity = {}
         missing_coordinates = (
             is_object_url(url)
             and (identity.get('latitude') is None or identity.get('longitude') is None)
         )
-        if verify_source(place, row, profile=profile).status == 'unconfirmed' or missing_coordinates:
-            pending.append(row)
-    def priority(row):
+        if missing_coordinates and status == 'accepted':
+            mandatory.add(key)
+        if status == 'unconfirmed' or missing_coordinates:
+            pending[key] = grouped[key]
+
+    def priority(key):
+        row = pending[key][0]
         score = row.get('reranker_score')
         if isinstance(score, (int, float)):
-            return (0, -score, not profile.matches_name(row.get('title', '')))
-        return (1, 0, not profile.matches_name(row.get('title', '')))
+            return (key not in mandatory, 0, -score, not profile.matches_name(row.get('title', '')))
+        return (key not in mandatory, 1, 0, not profile.matches_name(row.get('title', '')))
 
-    pending.sort(key=priority)
-    pending = pending[:4]
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for row, evidence in zip(pending, pool.map(_fetch, [row.get('url', '') for row in pending])):
-            if evidence: row['page_identity'] = evidence
+    queue = sorted(pending, key=priority)
+    try:
+        while queue and budget.remaining_pages > 0 and monotonic() < deadline:
+            eligible = ([key for key in queue if key in mandatory]
+                        if len(budget.accepted_keys) >= MIN_CONFIRMED_SOURCES else queue)
+            if not eligible:
+                break
+            size = min(_BATCH_SIZE, budget.remaining_pages)
+            batch = eligible[:size]
+            queue = [key for key in queue if key not in batch]
+            budget.remaining_pages -= len(batch)
+            budget.attempted_keys.update(batch)
+            futures = {_EVIDENCE_POOL.submit(_fetch, pending[key][0]['url']): key for key in batch}
+            done, unfinished = wait(futures, timeout=max(0.0, deadline - monotonic()))
+            for future in unfinished:
+                future.cancel()
+            for future in done:
+                key = futures[future]
+                try:
+                    evidence = future.result()
+                except Exception:
+                    _log.warning('OSINT page verification failed for %s', key, exc_info=True)
+                    continue
+                if isinstance(evidence, dict) and evidence.get('source_key') == key:
+                    budget.accepted_keys.discard(key)
+                    for row in pending[key]:
+                        row['page_identity'] = evidence
+                        update_status(row)
+            if unfinished:
+                break
+    finally:
+        # A shared pool avoids waiting for timed-out HTTP calls on context exit.
+        # Running fetches may finish/cache later, but never mutate returned rows.
+        budget.remaining_seconds = max(0.0, budget.remaining_seconds - (monotonic() - started))
     return rows

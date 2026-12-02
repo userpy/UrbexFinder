@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager, suppress
 from infrastructure.search.elasticsearch import ElasticSearch
 from infrastructure.integrations.geocoding import reverse_address, check_description_region
 from infrastructure.osint.service import get_or_build_osint_report, load_osint_report
+from infrastructure.osint.report_runtime import report_events
 from infrastructure.osint.source_photos import source_photos
 from infrastructure.storage.source_gallery_cache import SourceGalleryCache
 from infrastructure.osint.wikimapia import gallery_source_links
@@ -57,17 +58,35 @@ def create_app(config=None, storage=None):
     app.state.reverse_address = lambda latitude, longitude: reverse_address(config.geocoder_url, config.origin, latitude, longitude)
     app.state.engine = create_engine(config.database_url, pool_pre_ping=True)
     app.state.urban3p_image = fetch_image
+    def osint_report_events(place, refresh=False):
+        def operation(runtime):
+            publish = runtime.on_update
+            runtime.on_update = lambda event: publish(dict(
+                event, report=cache_report(event['report'], place),
+            ))
+            raw_report = get_or_build_osint_report(
+                app.state.engine, config.searxng_url, config.origin, place,
+                vk_token=config.vk_access_token, semantic_url=config.semantic_url,
+                refresh=refresh, runtime=runtime,
+            )
+            runtime.publish(raw_report, 'photos')
+            report = cache_report(raw_report, place)
+            location = runtime.run('region', check_description_region,
+                                   place, app.state.reverse_address, default=None, max_seconds=2)
+            if location is not None:
+                report.setdefault('verification', {})['location'] = location
+            return report
+        return report_events(operation)
+
     def osint_report(place, refresh=False):
-        report = cache_report(get_or_build_osint_report(
-            app.state.engine, config.searxng_url, config.origin, place,
-            vk_token=config.vk_access_token, semantic_url=config.semantic_url, refresh=refresh,
-        ), place)
-        report.setdefault('verification', {})['location'] = check_description_region(
-            place, app.state.reverse_address,
-        )
-        return report
+        for event in osint_report_events(place, refresh):
+            if event['type'] == 'error':
+                raise DomainError(event['detail'], event['status'])
+            if event['type'] == 'complete':
+                return event['report']
 
     app.state.osint_report = osint_report
+    app.state.osint_report_events = osint_report_events
     app.state.search = ElasticSearch(config, app.state.engine)
     app.state.storage = storage or S3Storage(config)
     app.state.external_images = ExternalImages(app.state.storage)

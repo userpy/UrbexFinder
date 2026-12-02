@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { StoredImage } from "./stored-image";
-import { api } from "@/shared/api";
+import { apiStream } from "@/shared/api";
 
 export type OsintItem = {
   title: string;
@@ -83,6 +83,8 @@ export type OsintReport = {
   assessment?: OsintAssessment;
   cached?: boolean;
   updated_at?: string | null;
+  partial?: boolean;
+  incomplete_stages?: string[];
 };
 
 const CONDITION_LEVELS = [
@@ -498,6 +500,7 @@ function OsintReportDialog({
   }
   const [report, setReport] = useState<OsintReport | null>(null);
   const [busy, setBusy] = useState(true);
+  const [phase, setPhase] = useState("search");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [tab, setTab] = useState<TabId>("sources");
@@ -505,9 +508,7 @@ function OsintReportDialog({
   function refreshReport() {
     setBusy(true);
     setError("");
-    setReport(null);
-    setFailedPhotos(new Set());
-    setTab("sources");
+    setPhase("search");
     setReload((n) => n + 1);
   }
 
@@ -526,17 +527,27 @@ function OsintReportDialog({
       reload > 0
         ? `/places/${placeId}/osint-report?refresh=1`
         : `/places/${placeId}/osint-report`;
-    api<OsintReport>(path, {
-      signal: abort.signal,
-    })
-      .then((data) => {
-        if (!abort.signal.aborted) {
-          if (data.cached === false || reload > 0) reportUpdated.current = true;
-          setReport(data);
-        }
-      })
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)]);
+    apiStream<OsintReport>(path, (event) => {
+      if (abort.signal.aborted || event.type === "progress") return;
+      const data = event.report;
+      if (data.cached === false) reportUpdated.current = true;
+      setPhase(event.type === "report" ? event.phase : "complete");
+      setReport((previous) => {
+        const keepPhotos = previous && (
+          (event.type === "report" && event.phase === "sources") ||
+          (data.partial && !data.photos?.length)
+        );
+        return keepPhotos
+          ? { ...data, photos: previous.photos, photos_total: previous.photos_total }
+          : data;
+      });
+      if (event.type === "complete") setFailedPhotos(new Set());
+    }, { signal })
       .catch((err) => {
-        if (!abort.signal.aborted) setError((err as Error).message);
+        if (!abort.signal.aborted) setError(
+          signal.aborted ? "Загрузка заняла слишком много времени. Повторите попытку." : (err as Error).message,
+        );
       })
       .finally(() => {
         if (!abort.signal.aborted) setBusy(false);
@@ -601,12 +612,21 @@ function OsintReportDialog({
             </button>
           </div>
         </div>
-        {busy ? (
+        {busy && !report && (
           <div className="osint-dialog-loading" role="status" aria-live="polite">
             <Loader2 size={28} className="osint-spin" aria-hidden="true" />
             <p>Ищем сведения в открытых источниках…</p>
           </div>
-        ) : error ? (
+        )}
+        {busy && report && (
+          <p className="muted" role="status" aria-live="polite">
+            <Loader2 size={14} className="osint-spin" aria-hidden="true" />{" "}
+            {phase === "sources" ? "Источники готовы. Загружаем фотографии…"
+              : phase === "photos" ? "Фотографии загружены. Завершаем отчёт…"
+                : "Обновляем отчёт…"}
+          </p>
+        )}
+        {error && (
           <div className="osint-dialog-error">
             <p role="alert" className="notice">
               {error}
@@ -620,7 +640,13 @@ function OsintReportDialog({
               Повторить
             </button>
           </div>
-        ) : report ? (
+        )}
+        {report?.partial && !busy && !error && (
+          <p className="notice" role="status">
+            Отчёт загружен частично. Показаны доступные данные; обновите отчёт, чтобы повторить загрузку.
+          </p>
+        )}
+        {report && (
           <div className="osint-report-body">
             {report.assessment && (
               <section className="osint-indicators" aria-label="Индикаторы оценки">
@@ -731,7 +757,7 @@ function OsintReportDialog({
                 </ul>
               )
             ) : photos.length === 0 ? (
-              <p className="muted">{failedPhotos.size > 0
+              <p className="muted">{busy ? "Фотографии ещё загружаются…" : failedPhotos.size > 0
                 ? "Нет доступных для показа фотографий. Попробуйте обновить отчёт позже."
                 : "Фотографии с подтверждённой привязкой к объекту не найдены."}</p>
             ) : (
@@ -789,7 +815,7 @@ function OsintReportDialog({
               </ul>
             )}
           </div>
-        ) : null}
+        )}
       </div>
     </dialog>
   );

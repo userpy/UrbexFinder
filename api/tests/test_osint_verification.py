@@ -284,7 +284,7 @@ def test_new_report_and_cached_report_share_the_gate(monkeypatch):
 def test_search_results_are_audited_and_unverified_pages_are_not_scraped(monkeypatch):
     wrong = item('Убежище, Москва, Дубровская улица', score=1, query='убежище')
     monkeypatch.setattr(osint, '_search_soft', lambda *args: (wrong,) if args[-1] == 'general' else ())
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs: rows)
+    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
     monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
     monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
     fetched = []
@@ -506,7 +506,7 @@ def test_openly_licensed_wikipedia_photo_is_added_from_search_result(monkeypatch
         lambda _url, _origin, _query, category: (candidate,) if category == 'general' else (),
     )
     monkeypatch.setattr(osint, 'enrich_candidates',
-                        lambda _place, rows, _refs: [dict(row, page_identity=identity) for row in rows])
+                        lambda _place, rows, _refs, **kwargs: [dict(row, page_identity=identity) for row in rows])
     monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
     monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
     monkeypatch.setattr(osint, 'urban3p_photos_for_links', lambda *args, **kwargs: [])

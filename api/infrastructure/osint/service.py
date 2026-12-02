@@ -24,7 +24,9 @@ from sqlalchemy import text
 from domain.rules import DomainError
 from .osint_profile import build_place_profile, search_text as _qg_clean
 from .osint_identity import verify_report, verify_source, source_key
-from .osint_evidence import enrich_candidates, wikipedia_photos_for_sources
+from .osint_evidence import EvidenceBudget, enrich_candidates, wikipedia_photos_for_sources
+from .osint_sources import DISCOVERY_SCOPES, MIN_CONFIRMED_SOURCES
+from .report_runtime import ReportRuntime
 from infrastructure.search.semantic_ranking import rank_candidates
 from .osint_assess import assess_osint_items
 from .wikimapia import direct_photos, is_object_url
@@ -53,19 +55,7 @@ OSINTQueryStrategy = Literal['exact', 'local', 'alias', 'site', 'coordinates', '
 # Public search scopes for UrbexFinder. A path is included where searching the
 # entire domain would be too broad (Pikabu community, Yandex Maps).
 # These are only discovery targets, not permission to copy map data or images.
-_QG_SITES: tuple[str, ...] = (
-    # Always start with the two historically high-yield catalogs.
-    'urban3p.ru', 'swalker.ru',
-    # Russian urbex forums, photo reports and object directories.
-    'caves.ru', 'planetadorog.ru', 'stalk-zktmo.ru',
-    'stalkersworld.ru', 'urban-explorer.ru', 'map-stalk-zktmo.ru',
-    # Historical/geographic sources and geocaching.
-    'wikimapia.org', 'geocaching.su', 'geocaching.ru', 'pastvu.com',
-    'pikabu.ru/community/urbex', 'openstreetmap.org', 'yandex.ru/maps',
-    # International urbex catalogs that also index Russian locations.
-    'urbexstalker.com', 'urbex-maps.com', 'urbexology.com',
-    'zuniz.com', 'carte-urbex.com',
-)
+_QG_SITES: tuple[str, ...] = DISCOVERY_SCOPES
 _QG_MAX_QUERY_LENGTH = 200
 _QG_MAX_TEXT_QUERIES = 6
 _QG_MAX_IMAGE_QUERIES = 3
@@ -109,7 +99,7 @@ def _qg_compose(*parts: str, limit: int = _QG_MAX_QUERY_LENGTH) -> str:
     return ' '.join(words)
 
 
-def _qg_site_queries(name: str) -> list[str]:
+def _qg_site_queries(name: str, location: str = '') -> list[str]:
     """Batch discovery sites into bounded SearXNG queries.
 
     There are more sources than the per-report search budget. Urban3P/Swalker
@@ -117,8 +107,14 @@ def _qg_site_queries(name: str) -> list[str]:
     objects; otherwise sites appended to _QG_SITES would never be queried.
     Search engines may vary in their handling of grouped site: operators.
     """
-    # Use whole words to leave sufficient room for multiple domain operators.
-    subject = _qg_compose(*name.split(), limit=72) or _qg_clean(name, max_len=72)
+    # Reserve room for a complete site operator and at least 32 name characters.
+    # Keep geography when shortening long names; otherwise common place names
+    # retrieve unrelated objects from other regions.
+    subject_limit = _QG_MAX_QUERY_LENGTH - max(len(f'site:{site}') for site in _QG_SITES) - 3
+    location = _qg_compose(*location.split(), limit=subject_limit - 33)
+    name_limit = min(72, subject_limit - len(location) - (1 if location else 0))
+    short_name = _qg_compose(*name.split(), limit=name_limit) or _qg_clean(name, max_len=name_limit)
+    subject = ' '.join(part for part in (short_name, location) if part)
     # Rotation has no Python hash-randomization and is repeatable for a place.
     core = _QG_SITES[:2]
     other = _QG_SITES[2:]
@@ -183,7 +179,7 @@ def generate_osint_queries(place: dict, *, max_queries: int = _QG_MAX_TEXT_QUERI
     else:
         if name:
             add('exact', 110, name, settlement or region)
-            for index, query in enumerate(_qg_site_queries(name)):
+            for index, query in enumerate(_qg_site_queries(name, location)):
                 candidates.append(OSINTSearchQuery('site', query, 100 - index))
             for alias in aliases[:5]:
                 add('alias', 95, alias, settlement or region)
@@ -224,6 +220,29 @@ def generate_osint_queries(place: dict, *, max_queries: int = _QG_MAX_TEXT_QUERI
     return chosen[:max_queries]
 
 
+def _search_passes(place: dict) -> tuple[list[str], list[str]]:
+    """Start with local identity and core catalogs; reserve alternatives for expansion."""
+    candidates = generate_osint_queries(place, max_queries=32)
+    if not candidates:
+        return [], []
+    primary = next((item for strategy in ('local', 'exact', 'coordinates')
+                    for item in candidates if item.strategy == strategy), candidates[0])
+    initial = [primary.query]
+    sites = [item.query for item in candidates if item.strategy == 'site']
+    if sites:
+        initial.append(sites[0])
+    remaining = [item for item in candidates if item.query not in initial
+                 and item.strategy not in {'exact', 'local'}]
+    expansion = []
+    for strategy in ('alias', 'site', 'coordinates', 'alias', 'site', 'coordinates', 'fallback'):
+        item = next((item for item in remaining if item.strategy == strategy), None)
+        if item is not None:
+            expansion.append(item.query)
+            remaining.remove(item)
+    expansion.extend(item.query for item in remaining)
+    return initial, expansion
+
+
 
 
 _log = logging.getLogger(__name__)
@@ -236,10 +255,10 @@ _REPORT_TTL_SECONDS = 7 * 24 * 3600  # the HTTP-facing cache is independent
 
 _MAX_RESULTS = 12
 _MAX_PHOTOS = 12
-# Keep cold reports under the Next.js rewrite proxy budget (~30s).
-# One slot is reserved for urbex site: queries (Urban3P, Swalker, …).
+# Shared request budget for both discovery passes, including pagination.
 _MAX_QUERIES = 6
 _MAX_IMAGE_QUERIES = 3
+_MIN_CONFIRMED_SOURCES = MIN_CONFIRMED_SOURCES
 # Specialized catalogs and location-history sources, used for source
 # prioritization after identity verification. Generic hostnames (pikabu.ru,
 # yandex.ru, openstreetmap.org) must NOT be treated as dedicated urbex hosts.
@@ -279,7 +298,7 @@ _CACHE_SIZE = 256
 # Only successful non-empty answers are cached. Empty answers must not stick forever
 # when engines were temporarily down.
 _SEARCH_CACHE_TTL_SECONDS = 15 * 60
-_search_cache: OrderedDict[tuple[str, str, str, str], tuple[float, tuple[dict, ...]]] = OrderedDict()
+_search_cache: OrderedDict[tuple[str, str, str, str, int], tuple[float, tuple[dict, ...]]] = OrderedDict()
 
 # Image search often returns memes / game screenshots for words like «бомбоубежище».
 _IMAGE_JUNK_HOSTS = (
@@ -1268,7 +1287,7 @@ def _engines_for(category: str) -> str:
     return 'bing,wikipedia,google,yandex'
 
 
-def _cache_get(key: tuple[str, str, str, str]) -> tuple[dict, ...] | None:
+def _cache_get(key: tuple[str, str, str, str, int]) -> tuple[dict, ...] | None:
     now = time.monotonic()
     with _lock:
         entry = _search_cache.get(key)
@@ -1282,7 +1301,7 @@ def _cache_get(key: tuple[str, str, str, str]) -> tuple[dict, ...] | None:
         return value
 
 
-def _cache_put(key: tuple[str, str, str, str], value: tuple[dict, ...]) -> None:
+def _cache_put(key: tuple[str, str, str, str, int], value: tuple[dict, ...]) -> None:
     # Cache positive results only: a transient empty SearXNG response is not evidence.
     if not value:
         return
@@ -1298,9 +1317,10 @@ def clear_search_cache() -> None:
         _search_cache.clear()
 
 
-def _search(url: str, origin: str, query: str, category: str = 'general') -> tuple[dict, ...]:
+def _search(url: str, origin: str, query: str, category: str = 'general',
+            pageno: int = 1) -> tuple[dict, ...]:
     global _last_request
-    cache_key = (url, origin, query, category)
+    cache_key = (url, origin, query, category, pageno)
     cached = _cache_get(cache_key)
     if cached is not None:
         return cached
@@ -1323,7 +1343,7 @@ def _search(url: str, origin: str, query: str, category: str = 'general') -> tup
                 'language': 'ru',
                 'categories': category,
                 'engines': _engines_for(category),
-                'pageno': 1,
+                'pageno': pageno,
             },
             headers={'User-Agent': f'UrbexFinder/1.0 ({origin})'},
             timeout=timeout,
@@ -1349,10 +1369,11 @@ def _search_soft(url: str, origin: str, query: str, category: str) -> tuple[dict
         return ()
 
 
-def _search_capture(url: str, origin: str, query: str, category: str) -> tuple[tuple[dict, ...], bool]:
+def _search_capture(url: str, origin: str, query: str, category: str,
+                    pageno: int = 1) -> tuple[tuple[dict, ...], bool]:
     """Empty successful response is distinct from a failed transport request."""
     try:
-        return _search(url, origin, query, category), True
+        return _search(url, origin, query, category, pageno), True
     except DomainError:
         _log.warning('OSINT %s search failed for %r', category, query)
         return (), False
@@ -1363,20 +1384,30 @@ def _search_capture(url: str, origin: str, query: str, category: str) -> tuple[t
 
 def _search_many(
     url: str, origin: str, queries: list[str], image_queries: list[str],
+    *, pages: list[int] | None = None, timeout: float = _SEARCH_DEADLINE, pass_number: int = 1,
 ) -> tuple[list[tuple[dict, ...]], list[tuple[dict, ...]], dict]:
     """Parallel, limited global worker pool; results stay in original query order.
 
     This is a soft timeout: pending futures are cancelled if not yet running;
     running HTTP calls finish at their own request timeouts.
     """
-    jobs = [('general', q) for q in queries] + [('images', q) for q in image_queries]
-    futures = [_SEARCH_POOL.submit(_search_capture, url, origin, query, category)
-               for category, query in jobs]
-    done, pending = wait(futures, timeout=_SEARCH_DEADLINE)
+    jobs = [('general', q, page) for q, page in zip(queries, pages or [1] * len(queries), strict=True)]
+    jobs += [('images', q, 1) for q in image_queries]
+    if timeout <= 0:
+        return ([()] * len(queries), [()] * len(image_queries), {
+            'requested': len(jobs), 'successful': 0, 'failed_or_timed_out': len(jobs),
+            'pending_at_deadline': 0,
+            'queries': [{'category': category, 'query': query, 'pageno': page,
+                         'pass': pass_number, 'status': 'timeout', 'results': 0}
+                        for category, query, page in jobs],
+        })
+    futures = [_SEARCH_POOL.submit(_search_capture, url, origin, query, category, page)
+               for category, query, page in jobs]
+    done, pending = wait(futures, timeout=max(0.0, timeout))
     batches: list[tuple[dict, ...]] = []
     query_details: list[dict] = []
     success = 0
-    for (category, query), future in zip(jobs, futures, strict=True):
+    for (category, query, page), future in zip(jobs, futures, strict=True):
         if future in done:
             batch, ok = future.result()
             status = 'ok' if ok else 'error'
@@ -1390,6 +1421,8 @@ def _search_many(
         query_details.append({
             'category': category,
             'query': query,
+            'pageno': page,
+            'pass': pass_number,
             'status': status,
             'results': len(batch),
         })
@@ -1510,6 +1543,33 @@ def _merge_round_robin(
     return merged
 
 
+def _enrich_search_results(place, semantic_url, batches, photos, references, *, budget,
+                           runtime=None, known_keys=()):
+    # Give new results their own candidate budget, so duplicates from the first
+    # pass cannot crowd out second-page hits or trigger repeated page fetches.
+    fresh_batches = [tuple(row for row in batch if source_key(row.get('url')) not in known_keys)
+                     for batch in batches]
+    diverse_sources = _merge_round_robin(fresh_batches, 'url', _MAX_RESULTS * 3)
+    pool = _merge_round_robin(
+        [diverse_sources, _sources_from_photos(photos)], 'url', _MAX_RESULTS * 3,
+    )
+    if semantic_url and pool:
+        runtime = runtime or ReportRuntime()
+        pool = runtime.run('ranking', rank_candidates, semantic_url, place, pool,
+                           default=pool, max_seconds=3)
+    # Listing pages remain available for the audit, but must not consume the
+    # page budget or satisfy the adaptive stopping threshold.
+    candidates = [row for row in pool if not _is_junk_source(row)]
+    junk = [row for row in pool if _is_junk_source(row)]
+    return enrich_candidates(place, candidates, references, budget=budget) + junk
+
+
+def _accepted_sources(place, candidates, references):
+    return [item for item in candidates
+            if not _is_junk_source(item)
+            and verify_source(place, item, references).status == 'accepted']
+
+
 def _build_osint_report(
     url: str,
     origin: str,
@@ -1517,24 +1577,24 @@ def _build_osint_report(
     *,
     vk_token: str = '',
     semantic_url: str = '',
+    runtime: ReportRuntime | None = None,
 ) -> dict:
+    runtime = runtime or ReportRuntime()
     description_links = links_from_description(str(place.get('description') or ''))
-    curated_photos = description_photos_for_links(
-        description_links, vk_token=vk_token, limit=_MAX_PHOTOS, place=place,
-    )
-    vk_sources = vk_sources_for_links(vk_token, description_links, limit=_MAX_RESULTS)
+    photo_links = list(description_links)
+    vk_sources = runtime.run('vk_sources', vk_sources_for_links, vk_token, description_links,
+                             limit=_MAX_RESULTS, default=[], max_seconds=3)
     description_links = [link for link in description_links
                          if not is_direct_image_url(link['url'])]
 
     if not url:
-        if description_links or curated_photos or vk_sources:
+        if description_links or photo_links or vk_sources:
             merged = _merge(
                 [tuple(vk_sources), tuple(description_links)],
                 'url',
                 _MAX_RESULTS,
             )
-            photos = curated_photos[:_MAX_PHOTOS]
-            return {
+            report = {
                 'place_id': place['id'],
                 'place_name': place.get('name'),
                 'queries': [],
@@ -1542,37 +1602,78 @@ def _build_osint_report(
                 'source': 'description',
                 'total': len(merged),
                 'items': merged,
-                'photos': photos,
-                'photos_total': len(photos),
+                'photos': [],
+                'photos_total': 0,
                 'assessment': assess_osint_items(merged),
             }
+            runtime.publish(_verify_report(report, place), 'sources')
+            photos = runtime.run('description_photos', description_photos_for_links,
+                                 photo_links, vk_token=vk_token, limit=_MAX_PHOTOS, place=place,
+                                 default=[])[:_MAX_PHOTOS]
+            return runtime.annotate(dict(report, photos=photos, photos_total=len(photos)))
         raise DomainError('Сервис поиска по открытым источникам не настроен', 503)
-    queries = _queries_for(place)
+    queries, expansion_queries = _search_passes(place)
     if not queries:
         raise DomainError('Недостаточно данных места для поиска', 422)
     image_queries = (_image_queries_for(place) or queries[:1])[:_MAX_IMAGE_QUERIES]
 
-    # Search images and text together, keeping a bounded global pool and a soft
-    # deadline. One failed engine must not erase results from another engine.
+    # Both passes share the existing soft discovery deadline. Time spent
+    # verifying the first pass also reduces the budget available for expansion.
+    deadline = min(runtime.deadline, time.monotonic() + _SEARCH_DEADLINE)
+    evidence_budget = EvidenceBudget(deadline=deadline)
     general_batches, image_batches, search_diagnostics = _search_many(
-        url, origin, queries, image_queries,
+        url, origin, queries, image_queries, timeout=min(_SEARCH_DEADLINE, runtime.remaining),
     )
 
     references = [link['url'] for link in description_links]
     photo_candidates = _merge_round_robin(image_batches, 'image_url', _MAX_PHOTOS * 2)
-    diverse_sources = _merge_round_robin(
-        general_batches, 'url', _MAX_RESULTS * 3,
+    source_candidates = _enrich_search_results(
+        place, semantic_url, general_batches, photo_candidates, references,
+        budget=evidence_budget, runtime=runtime,
     )
-    candidate_pool = _merge_round_robin(
-        [diverse_sources, _sources_from_photos(photo_candidates)],
-        'url', _MAX_RESULTS * 3,
-    )
-    candidate_pool = rank_candidates(semantic_url, place, candidate_pool)
-    source_candidates = enrich_candidates(place, candidate_pool, references)
+    confirmed = _accepted_sources(place, [*description_links, *vk_sources, *source_candidates], references)
+    confirmed_count = len({source_key(item.get('url')) for item in confirmed})
+    search_diagnostics.update({
+        'passes': 1,
+        'confirmed_after_first_pass': confirmed_count,
+        'expansion_reason': 'enough_sources',
+    })
+    if confirmed_count < _MIN_CONFIRMED_SOURCES:
+        # Paginate only a productive text query; empty/failed searches get new
+        # hypotheses instead of another page of the same unsuccessful query.
+        next_page = next((detail['query'] for detail in search_diagnostics['queries']
+                          if detail['category'] == 'general' and detail['status'] == 'ok'
+                          and detail['results'] > 0), None)
+        slots = _MAX_QUERIES - len(queries)
+        extra_queries = expansion_queries[:max(0, slots - int(next_page is not None))]
+        pages = [1] * len(extra_queries)
+        if next_page is not None and slots > 0:
+            extra_queries.append(next_page)
+            pages.append(2)
+        remaining = min(runtime.remaining, deadline - time.monotonic())
+        if remaining <= 0:
+            search_diagnostics['expansion_reason'] = 'budget_exhausted'
+        elif not extra_queries:
+            search_diagnostics['expansion_reason'] = 'no_queries'
+        else:
+            extra_batches, _, extra_diagnostics = _search_many(
+                url, origin, extra_queries, [], pages=pages, timeout=remaining, pass_number=2,
+            )
+            queries.extend(extra_queries)
+            for key in ('requested', 'successful', 'failed_or_timed_out', 'pending_at_deadline'):
+                search_diagnostics[key] += extra_diagnostics[key]
+            search_diagnostics['queries'].extend(extra_diagnostics['queries'])
+            # Retain general-then-images ordering for existing report consumers.
+            search_diagnostics['queries'].sort(key=lambda detail: detail['category'] == 'images')
+            search_diagnostics.update({'passes': 2, 'expansion_reason': 'few_confirmed_sources'})
+            known_keys = {source_key(item.get('url')) for item in source_candidates}
+            source_candidates.extend(_enrich_search_results(
+                place, semantic_url, extra_batches, [], references,
+                budget=evidence_budget, runtime=runtime, known_keys=known_keys,
+            ))
+
     # Only verified pages can seed gallery extraction or secondary VK fetching.
-    searched = [item for item in source_candidates
-                if not _is_junk_source(item)
-                and verify_source(place, item, references).status == 'accepted']
+    searched = _accepted_sources(place, source_candidates, references)
     # Only images whose landing-page identity was VERIFIED can reach the gallery.
     # Raw search-engine thumbnails alone are not proof of the depicted place.
     accepted_keys = {source_key(item.get('url')) for item in searched
@@ -1586,16 +1687,26 @@ def _build_osint_report(
     searched_photos = wikipedia_photos_for_sources(searched, _MAX_PHOTOS)
     # Description / VK wall are curated — prepend and skip geo filter.
     # Also enrich VK links found by SearXNG (same soft-fail helpers).
-    vk_from_search = vk_sources_for_links(
+    vk_from_search = runtime.run('vk_sources', vk_sources_for_links,
         vk_token,
         [row for row in searched if str(row.get('url') or '')],
-        limit=_MAX_RESULTS,
+        limit=_MAX_RESULTS, default=[], max_seconds=3,
     )
     merged = _merge(
         [tuple(vk_sources), tuple(vk_from_search), tuple(description_links), tuple(searched)],
         'url',
         _MAX_RESULTS,
     )
+    runtime.publish(_verify_report({
+        'place_id': place['id'], 'place_name': place.get('name'),
+        'source': 'searxng', 'queries': queries, 'image_queries': image_queries,
+        'items': merged, 'total': len(merged), 'photos': [], 'photos_total': 0,
+        'source_candidates': source_candidates, 'photo_candidates': photo_candidates,
+        'search_diagnostics': search_diagnostics, 'cached': False,
+    }, place), 'sources')
+    curated_photos = runtime.run('description_photos', description_photos_for_links,
+                                 photo_links, vk_token=vk_token, limit=_MAX_PHOTOS, place=place,
+                                 default=[])
     # Always scrape Urban3P/Swalker/… galleries — Yandex/Maps curated hits
     # must not consume the whole photo budget before catalog pages run.
     _SITE_GALLERY_RESERVE = 6
@@ -1622,15 +1733,16 @@ def _build_osint_report(
     # Pull Urban3P object galleries with their own reserve — site_photos
     # round-robin otherwise shares the budget with YouTube/Rutube thumbs.
     urban_budget = min(8, _MAX_PHOTOS)
-    urban_from_search = urban3p_photos_for_links(scrape_links, urban_budget)
+    urban_from_search = runtime.run('urban3p_photos', urban3p_photos_for_links,
+                                    scrape_links, urban_budget, default=[])
     other_budget = max(0, catalog_budget - min(len(urban_from_search), _SITE_GALLERY_RESERVE))
     # The STALK_ZKTMO map forbids copying map content without written consent.
     # Treat its pages as search evidence only; never auto-extract its galleries.
     gallery_links = [item for item in scrape_links
                      if _host_of(str(item.get('url') or '')) != 'map-stalk-zktmo.ru'
                      and not _host_of(str(item.get('url') or '')).endswith('.map-stalk-zktmo.ru')]
-    site_from_search = site_photos_for_links(
-        gallery_links, limit=other_budget, vk_token=vk_token,
+    site_from_search = runtime.run('site_photos', site_photos_for_links,
+        gallery_links, limit=other_budget, vk_token=vk_token, default=[],
     ) if other_budget else []
     # Interleave Urban3P with Maps/web so one family cannot fill all slots.
     photos = _merge_round_robin(
@@ -1678,7 +1790,7 @@ def _build_osint_report(
         -(item['score'] or 0),
         item['title'],
     ))
-    return {
+    return runtime.annotate({
         'place_id': place['id'],
         'place_name': place.get('name'),
         'queries': queries,
@@ -1693,7 +1805,7 @@ def _build_osint_report(
         'photos': photos,
         'photos_total': len(photos),
         'assessment': assess_osint_items(merged),
-    }
+    })
 
 
 
@@ -1899,10 +2011,11 @@ def build_osint_report(
     *,
     vk_token: str = '',
     semantic_url: str = '',
+    runtime: ReportRuntime | None = None,
 ) -> dict:
     return _verify_report(
         _build_osint_report(
-            url, origin, place, vk_token=vk_token, semantic_url=semantic_url,
+            url, origin, place, vk_token=vk_token, semantic_url=semantic_url, runtime=runtime,
         ),
         place,
     )
@@ -1998,8 +2111,9 @@ def _report_is_stale(report: dict, *, now: float | None = None) -> bool:
     """Use latest full search time rather than DB updated_at from photo refreshes."""
     now = time.time() if now is None else now
     stamp = report.get('search_completed_at')
+    ttl = 300 if report.get('partial') else _REPORT_TTL_SECONDS
     if isinstance(stamp, (float, int)):
-        return now - stamp >= _REPORT_TTL_SECONDS
+        return now - stamp >= ttl
     updated = report.get('updated_at')
     if not updated:
         return True
@@ -2007,7 +2121,7 @@ def _report_is_stale(report: dict, *, now: float | None = None) -> bool:
         dt = datetime.fromisoformat(str(updated).replace('Z', '+00:00'))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        return now - dt.timestamp() >= _REPORT_TTL_SECONDS
+        return now - dt.timestamp() >= ttl
     except (TypeError, ValueError, OverflowError):
         return True
 
@@ -2021,13 +2135,23 @@ def get_or_build_osint_report(
     vk_token: str = '',
     semantic_url: str = '',
     refresh: bool = False,
+    runtime: ReportRuntime | None = None,
 ) -> dict:
     """Serve a persisted report when present; otherwise build and store it."""
     place_id = int(place['id'])
-    stored = load_osint_report(engine, place_id) if not refresh else None
+    runtime = runtime or ReportRuntime()
+    stored = load_osint_report(engine, place_id)
+    if stored is not None:
+        runtime.publish(_refilter_report(stored, place), 'cached')
+
+    def persist(report):
+        report = runtime.annotate(report)
+        if runtime.remaining <= 0:
+            return _report_for_response(report, cached=False, updated_at=None)
+        return save_osint_report(engine, place_id, report)
     # Only use the stored result without searching when the full search is fresh.
     # Explicit refresh=True always performs a new search.
-    if stored is not None and (not url or not _report_is_stale(stored)):
+    if not refresh and stored is not None and (not url or not _report_is_stale(stored)):
         filtered = _refilter_report(stored, place)
         missing_identity = []
         for row in filtered.get('verification', {}).get('sources', []):
@@ -2040,7 +2164,8 @@ def get_or_build_osint_report(
                 missing_identity.append(candidate)
         if missing_identity and time.time() - stored.get('wikimapia_identity_checked_at', 0) >= 300:
             references = [link['url'] for link in links_from_description(str(place.get('description') or ''))]
-            recovered_sources = enrich_candidates(place, missing_identity, references)
+            recovered_sources = enrich_candidates(place, missing_identity, references,
+                                                   budget=EvidenceBudget(deadline=runtime.deadline))
             filtered['items'] = recovered_sources + filtered['items']
             filtered = _refilter_report(filtered, place)
             filtered['wikimapia_identity_checked_at'] = time.time()
@@ -2052,32 +2177,35 @@ def get_or_build_osint_report(
             and link['url'] not in gallery_urls
         ]
         if missing_wikimapia and time.time() - stored.get('wikimapia_checked_at', 0) >= 300:
-            recovered = wikimapia_photos_for_links(missing_wikimapia, _MAX_PHOTOS)
+            recovered = runtime.run('wikimapia_photos', wikimapia_photos_for_links,
+                                     missing_wikimapia, _MAX_PHOTOS, default=[])
             filtered['wikimapia_checked_at'] = time.time()
             filtered['photos'] = _merge(
                 [tuple(recovered), tuple(filtered['photos'])], 'image_url', _MAX_PHOTOS,
             )
             filtered['photos_total'] = len(filtered['photos'])
-            return save_osint_report(engine, place_id, _verify_report(filtered, place))
+            return persist(_verify_report(filtered, place))
         vk_parents = {source_key(photo.get('source_url')) for photo in filtered['photos']
                       if photo.get('engine') == 'vk'}
         missing_vk = [link for link in links_from_description(str(place.get('description') or ''))
                       if is_vk_group_url(link['url']) and source_key(link['url']) not in vk_parents]
         if missing_vk and time.time() - stored.get('vk_photos_checked_at', 0) >= 300:
-            recovered = vk_photos_for_links(vk_token, missing_vk, _MAX_PHOTOS)
+            recovered = runtime.run('vk_photos', vk_photos_for_links,
+                                     vk_token, missing_vk, _MAX_PHOTOS, default=[])
             filtered['vk_photos_checked_at'] = time.time()
             filtered['photos'] = _merge([tuple(recovered), tuple(filtered['photos'])], 'image_url', _MAX_PHOTOS)
-            return save_osint_report(engine, place_id, _verify_report(filtered, place))
+            return persist(_verify_report(filtered, place))
         urban_parents = {source_key(photo.get('source_url')) for photo in filtered['photos']
                          if photo.get('engine') == 'urban3p'}
         missing_urban = [link for link in links_from_description(str(place.get('description') or ''))
                          if link.get('category') == 'urban3p'
                          and source_key(link['url']) not in urban_parents]
         if missing_urban and time.time() - stored.get('urban3p_photos_checked_at', 0) >= 300:
-            recovered = urban3p_photos_for_links(missing_urban, _MAX_PHOTOS)
+            recovered = runtime.run('urban3p_photos', urban3p_photos_for_links,
+                                     missing_urban, _MAX_PHOTOS, default=[])
             filtered['urban3p_photos_checked_at'] = time.time()
             filtered['photos'] = _merge([tuple(recovered), tuple(filtered['photos'])], 'image_url', _MAX_PHOTOS)
-            return save_osint_report(engine, place_id, _verify_report(filtered, place))
+            return persist(_verify_report(filtered, place))
         # A transient source failure must not freeze an empty gallery forever.
         # Retry missing description galleries, at most once per five minutes.
         gallery_sources = {
@@ -2092,14 +2220,15 @@ def get_or_build_osint_report(
             } and link['url'].rstrip('/') not in gallery_sources
         ]
         if missing and time.time() - stored.get('geocache_photos_checked_at', 0) >= 300:
-            recovered = generic_page_photos_for_links(missing, limit=_MAX_PHOTOS)
+            recovered = runtime.run('description_photos', generic_page_photos_for_links,
+                                     missing, limit=_MAX_PHOTOS, default=[])
             filtered['geocache_photos_checked_at'] = time.time()
             filtered['photos'] = _merge(
                 [tuple(recovered), tuple(filtered.get('photos', []))],
                 'image_url', _MAX_PHOTOS,
             )
             filtered['photos_total'] = len(filtered['photos'])
-            return save_osint_report(engine, place_id, _verify_report(filtered, place))
+            return persist(_verify_report(filtered, place))
         # Re-read confirmed Yandex organizations whose legacy search thumbnails
         # lack gallery provenance. Keep failures under a five-minute cooldown.
         yandex_parents = {source_key(photo.get('source_url')) for photo in filtered['photos']
@@ -2108,10 +2237,11 @@ def get_or_build_osint_report(
                           if source_key(item.get('url')).startswith('yandex_maps:')
                           and source_key(item.get('url')) not in yandex_parents][:2]
         if missing_yandex and time.time() - stored.get('yandex_photos_checked_at', 0) >= 300:
-            recovered = yandex_maps_photos_for_links(missing_yandex, _MAX_PHOTOS)
+            recovered = runtime.run('yandex_photos', yandex_maps_photos_for_links,
+                                     missing_yandex, _MAX_PHOTOS, default=[])
             filtered['yandex_photos_checked_at'] = time.time()
             filtered['photos'] = _merge([tuple(recovered), tuple(filtered['photos'])], 'image_url', _MAX_PHOTOS)
-            return save_osint_report(engine, place_id, _verify_report(filtered, place))
+            return persist(_verify_report(filtered, place))
         # Persist tightened filters so junk does not return next time.
         if (
             filtered.get('verification') != stored.get('verification')
@@ -2121,11 +2251,11 @@ def get_or_build_osint_report(
             or filtered.get('photos_total') != stored.get('photos_total')
             or filtered.get('photos') != stored.get('photos')
         ):
-            return save_osint_report(engine, place_id, _verify_report(filtered, place))
-        return filtered
+            return persist(_verify_report(filtered, place))
+        return runtime.annotate(filtered)
     try:
         report = build_osint_report(
-            url, origin, place, vk_token=vk_token, semantic_url=semantic_url,
+            url, origin, place, vk_token=vk_token, semantic_url=semantic_url, runtime=runtime,
         )
     except DomainError as exc:
         # Stale-while-error: do not blank out a previously verified report on a
@@ -2133,12 +2263,12 @@ def get_or_build_osint_report(
         status = (getattr(exc, 'status_code', None)
                   or getattr(exc, 'status', None)
                   or getattr(exc, 'code', None))
-        if stored is not None and status in (502, 503):
+        if not refresh and stored is not None and status in (502, 503):
             fallback = _refilter_report(stored, place)
             fallback['stale'] = True
             return fallback
         raise
-    if (stored is not None and not report.get('items') and not report.get('photos')
+    if (not refresh and stored is not None and not report.get('items') and not report.get('photos')
             and (stored.get('items') or stored.get('photos'))):
         # A successful but empty index lookup should not silently erase an older
         # verified dossier. Keep it explicitly stale until someone refreshes it
@@ -2146,4 +2276,4 @@ def get_or_build_osint_report(
         fallback = _refilter_report(stored, place)
         fallback['stale'] = True
         return fallback
-    return save_osint_report(engine, place_id, report)
+    return persist(report)

@@ -1,5 +1,7 @@
 from typing import Annotated, Literal
+import json
 from fastapi import APIRouter, Depends, Request, Response, UploadFile, Query
+from fastapi.responses import StreamingResponse
 from domain.rules import DomainError
 from application.users import public_user
 from .schemas import Register, Login, TelegramMiniAppAuth, PlaceInput, Search, ReviewInput, ReportInput, Decision, UserUpdate, CategoryInput, DescriptionUpdate, AdminPlaceUpdate, ItineraryInput
@@ -160,6 +162,13 @@ def osint_report(
     # Web→API often shares one Docker network IP; keep a higher ceiling than login.
     ctx[1].throttle(f'osint:{request.client.host if request.client else "unknown"}', limit=60)
     place = ctx[0].places.place(id, ctx[2])
+    if 'application/x-ndjson' in request.headers.get('accept', ''):
+        events = request.app.state.osint_report_events(place, refresh=refresh)
+        return StreamingResponse(
+            (json.dumps(event, ensure_ascii=False) + '\n' for event in events),
+            media_type='application/x-ndjson',
+            headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'},
+        )
     return request.app.state.osint_report(place, refresh=refresh)
 
 

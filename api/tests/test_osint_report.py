@@ -1099,7 +1099,7 @@ def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
     place_id = insert(client.app, 'Усадьба Липки')
     url = f'/api/places/{place_id}/osint-report'
     from infrastructure.osint.osint_identity import source_key
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs: [
+    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: [
         dict(row, page_identity={'source_key': source_key(row['url']),
              'latitude': 55.75, 'longitude': 37.62}) for row in rows
     ])
@@ -1238,7 +1238,7 @@ def test_osint_report_keeps_sources_when_images_fail(client, monkeypatch):
     place_id = insert(client.app, 'Усадьба Липки')
     url = f'/api/places/{place_id}/osint-report'
     from infrastructure.osint.osint_identity import source_key
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs: [
+    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: [
         dict(row, page_identity={'source_key': source_key(row['url']),
              'latitude': 55.75, 'longitude': 37.62}) for row in rows
     ])
@@ -2032,7 +2032,7 @@ def test_image_search_landing_page_seeds_verified_gallery(monkeypatch):
     monkeypatch.setattr(osint, 'urban3p_photos_for_links', lambda *a, **k: [])
     monkeypatch.setattr(osint, '_search_soft', lambda url, origin, query, category:
                         (dict(photo, engine='search'),) if category == 'images' else ())
-    def enrich(place, rows, references):
+    def enrich(place, rows, references, **kwargs):
         return [dict(row, page_identity={'source_key': osint.source_key(row['url']),
                      'title': 'РЛС Дунай', 'latitude': 55.48, 'longitude': 36.64}) for row in rows]
     monkeypatch.setattr(osint, 'enrich_candidates', enrich)

@@ -1,0 +1,268 @@
+import httpx
+import pytest
+
+from domain.rules import DomainError
+from infrastructure.osint import service as osint
+from infrastructure.osint.osint_identity import source_key
+
+
+PLACE = {
+    'id': 1,
+    'name': 'Завод Северный ветер',
+    'aliases': ['Завод Полярная звезда'],
+    'full_address': 'город Истра, Московская область',
+    'latitude': 55.9,
+    'longitude': 36.8,
+}
+
+
+def hit(path, title=PLACE['name']):
+    return {'title': title, 'url': f'https://example.org/{path}', 'score': 1}
+
+
+@pytest.fixture
+def search_backend(monkeypatch):
+    calls = []
+    handler = lambda params: []
+
+    def install(callback):
+        nonlocal handler
+        handler = callback
+        return calls
+
+    def get(url, *, params, **kwargs):
+        calls.append(dict(params))
+        return httpx.Response(200, json={'results': handler(params)}, request=httpx.Request('GET', url))
+
+    osint.clear_search_cache()
+    monkeypatch.setattr(osint, '_last_request', 0)
+    monkeypatch.setattr(osint, '_REQUEST_SPACING', 0)
+    monkeypatch.setattr(osint.httpx, 'get', get)
+    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
+    for helper in ('description_photos_for_links', 'vk_sources_for_links',
+                   'wikipedia_photos_for_sources', 'urban3p_photos_for_links', 'site_photos_for_links'):
+        monkeypatch.setattr(osint, helper, lambda *args, **kwargs: [])
+    yield install
+    osint.clear_search_cache()
+
+
+def build(place=PLACE):
+    return osint._build_osint_report('https://search.example', 'https://urbex.example', place)
+
+
+def test_sufficient_verified_sources_stop_after_primary_search(search_backend):
+    calls = search_backend(lambda p: [hit(str(i)) for i in range(3)] if p['categories'] == 'general' else [])
+    report = build()
+    general = [p for p in calls if p['categories'] == 'general']
+    assert len(general) == 2
+    assert all(p['pageno'] == 1 for p in general)
+    assert all('Истра Московская область' in p['q'] for p in general)
+    assert any('site:urban3p.ru' in p['q'] and 'site:swalker.ru' in p['q'] for p in general)
+    assert all('Полярная звезда' not in p['q'] for p in general)
+    assert report['search_diagnostics']['passes'] == 1
+    assert report['search_diagnostics']['confirmed_after_first_pass'] == 3
+    assert report['search_diagnostics']['expansion_reason'] == 'enough_sources'
+    assert report['total'] == 3
+
+
+def test_sparse_search_expands_alias_catalog_coordinates_and_second_page(search_backend, monkeypatch):
+    initial, _ = osint._search_passes(PLACE)
+    fetched = []
+
+    def enrich(place, rows, refs, **kwargs):
+        fetched.extend(source_key(row['url']) for row in rows)
+        return rows
+
+    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+
+    def results(p):
+        if p['categories'] == 'images':
+            return []
+        if p['pageno'] == 2:
+            return [hit('first?utm_source=duplicate'), hit('second')]
+        if p['q'] not in initial:
+            return [hit('alias', title='Завод Полярная звезда')]
+        return [hit('first')]
+
+    calls = search_backend(results)
+    report = build()
+    details = report['search_diagnostics']['queries']
+    expanded = [p for p in details if p['pass'] == 2]
+    assert len(expanded) == 4
+    assert any('Полярная звезда' in p['query'] for p in expanded)
+    assert any('site:' in p['query'] and p['query'] not in initial for p in expanded)
+    assert any('55.90000' in p['query'] for p in expanded)
+    assert any(p['query'] == initial[0] and p['pageno'] == 2 for p in expanded)
+    assert {row['url'] for row in report['items']} == {
+        'https://example.org/first', 'https://example.org/second', 'https://example.org/alias',
+    }
+    assert fetched.count(source_key('https://example.org/first')) == 1
+    assert report['search_diagnostics']['confirmed_after_first_pass'] == 1
+    assert report['search_diagnostics']['passes'] == 2
+    assert report['search_diagnostics']['requested'] == len(calls)
+    assert len(report['queries']) == 6
+    assert len(calls) == len(report['queries']) + len(report['image_queries'])
+
+
+def test_unconfirmed_or_duplicate_sources_do_not_suppress_expansion(search_backend):
+    def results(p):
+        if p['categories'] == 'images':
+            return []
+        return [hit('first'), hit('first?utm_source=duplicate'),
+                hit('unrelated1', 'Другая фабрика'), hit('unrelated2', 'Другая фабрика')]
+
+    search_backend(results)
+    report = build()
+    assert report['search_diagnostics']['confirmed_after_first_pass'] == 1
+    assert report['search_diagnostics']['passes'] == 2
+    assert all(row['title'] == PLACE['name'] for row in report['items'])
+
+
+def test_empty_results_expand_without_paginating_empty_queries(search_backend):
+    calls = search_backend(lambda p: [])
+    report = build()
+    assert report['total'] == 0
+    assert report['search_diagnostics']['passes'] == 2
+    assert report['search_diagnostics']['successful'] == len(calls)
+    assert all(p['pageno'] == 1 for p in calls)
+    assert len(report['queries']) <= 6
+
+
+def test_failed_expansion_preserves_first_pass_results(search_backend):
+    initial, _ = osint._search_passes(PLACE)
+
+    def results(p):
+        if p['categories'] == 'images':
+            return []
+        if p['q'] not in initial or p['pageno'] > 1:
+            raise httpx.ConnectError('offline')
+        return [hit('first')]
+
+    search_backend(results)
+    report = build()
+    assert [row['url'] for row in report['items']] == ['https://example.org/first']
+    assert report['search_diagnostics']['failed_or_timed_out'] == 4
+
+
+def test_complete_search_outage_still_raises(search_backend):
+    def offline(p):
+        raise httpx.ConnectError('offline')
+
+    search_backend(offline)
+    with pytest.raises(DomainError):
+        build()
+
+
+def test_expansion_does_not_restart_expired_budget(search_backend, monkeypatch):
+    calls = search_backend(lambda p: [hit('first')] if p['categories'] == 'general' else [])
+    now = [100.0]
+    monkeypatch.setattr(osint.time, 'monotonic', lambda: now[0])
+
+    def enrich(place, rows, refs, **kwargs):
+        now[0] += osint._SEARCH_DEADLINE + 1
+        return rows
+
+    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    report = build()
+    assert report['search_diagnostics']['passes'] == 1
+    assert report['search_diagnostics']['expansion_reason'] == 'budget_exhausted'
+    assert len([p for p in calls if p['categories'] == 'general']) == 2
+    assert report['total'] == 1
+
+
+def test_second_pass_uses_only_remaining_time(search_backend, monkeypatch):
+    search_backend(lambda p: [hit('first')] if p['categories'] == 'general' else [])
+    now = [100.0]
+    timeouts = []
+    real_wait = osint.wait
+    monkeypatch.setattr(osint.time, 'monotonic', lambda: now[0])
+
+    def wait(futures, *, timeout):
+        timeouts.append(timeout)
+        return real_wait(futures, timeout=timeout)
+
+    def enrich(place, rows, refs, **kwargs):
+        now[0] += 5
+        return rows
+
+    monkeypatch.setattr(osint, 'wait', wait)
+    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    report = build()
+    assert report['search_diagnostics']['passes'] == 2
+    assert timeouts == [osint._SEARCH_DEADLINE, osint._SEARCH_DEADLINE - 5]
+
+
+def test_expanded_sources_still_require_matching_geography(search_backend, monkeypatch):
+    initial, _ = osint._search_passes(PLACE)
+
+    def results(p):
+        if p['categories'] == 'images':
+            return []
+        return [hit('first' if p['q'] in initial and p['pageno'] == 1 else 'wrong-region')]
+
+    def enrich(place, rows, refs, **kwargs):
+        return [dict(row, page_identity={
+            'source_key': source_key(row['url']),
+            'latitude': 58 if row['url'].endswith('wrong-region') else PLACE['latitude'],
+            'longitude': PLACE['longitude'],
+        }) for row in rows]
+
+    search_backend(results)
+    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    report = build()
+    assert report['search_diagnostics']['passes'] == 2
+    assert any(row['url'].endswith('wrong-region') for row in report['source_candidates'])
+    assert [row['url'] for row in report['items']] == ['https://example.org/first']
+
+
+def test_page_number_is_part_of_search_cache_key(search_backend):
+    calls = search_backend(lambda p: [hit(f"page-{p['pageno']}")])
+    first = osint._search('https://search.example', '', 'Завод', pageno=1)
+    second = osint._search('https://search.example', '', 'Завод', pageno=2)
+    assert first[0]['url'] != second[0]['url']
+    assert osint._search('https://search.example', '', 'Завод', pageno=1) == first
+    assert osint._search('https://search.example', '', 'Завод', pageno=2) == second
+    assert [p['pageno'] for p in calls] == [1, 2]
+
+
+def test_discovery_passes_share_the_page_verification_budget(search_backend, monkeypatch):
+    from infrastructure.osint import osint_evidence
+
+    initial, _ = osint._search_passes(PLACE)
+    fetched = []
+
+    def results(p):
+        if p['categories'] == 'images':
+            return []
+        offset = 0 if p['q'] in initial and p['pageno'] == 1 else 8
+        return [dict(hit(str(i), 'Неизвестный объект'), url=f'https://caves.ru/object/{i}')
+                for i in range(offset, offset + 8)]
+
+    search_backend(results)
+    monkeypatch.setattr(osint, 'enrich_candidates', osint_evidence.enrich_candidates)
+    monkeypatch.setattr(osint_evidence, '_fetch', lambda url: fetched.append(url))
+    report = build()
+    assert report['search_diagnostics']['passes'] == 2
+    assert len(fetched) == len(set(fetched)) == 12
+    assert any(url.endswith('/8') for url in fetched)
+    assert report['total'] == 0
+
+
+@pytest.mark.parametrize('place', [
+    {'name': 'Завод Северный ветер'},
+    {'region': 'Московская область', 'latitude': 55.9, 'longitude': 36.8},
+    {'latitude': 55.9, 'longitude': 36.8},
+])
+def test_sparse_metadata_keeps_requests_bounded_and_unique(search_backend, place):
+    calls = search_backend(lambda p: [])
+    report = build({'id': 1, **place})
+    keys = [(p['q'], p['categories'], p['pageno']) for p in calls]
+    assert len(keys) == len(set(keys))
+    assert 1 <= len(report['queries']) <= 6
+
+
+def test_missing_metadata_still_rejects_search(search_backend):
+    calls = search_backend(lambda p: [])
+    with pytest.raises(DomainError):
+        build({'id': 1})
+    assert calls == []

@@ -1,4 +1,5 @@
 import httpx
+from concurrent.futures import Future
 
 from infrastructure.osint import osint_evidence
 from infrastructure.search.semantic_ranking import rank_candidates
@@ -77,24 +78,17 @@ def test_enrichment_fetch_order_uses_semantic_rank(monkeypatch):
     fetched = []
 
     class OrderedPool:
-        def __init__(self, **_kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def map(self, function, urls):
-            return [function(url) for url in urls]
+        def submit(self, function, url):
+            future = Future()
+            future.set_result(function(url))
+            return future
 
     def fake_fetch(url):
         fetched.append(url)
         return None
 
     monkeypatch.setattr(osint_evidence, '_fetch', fake_fetch)
-    monkeypatch.setattr(osint_evidence, 'ThreadPoolExecutor', OrderedPool)
+    monkeypatch.setattr(osint_evidence, '_EVIDENCE_POOL', OrderedPool())
     place = {'name': 'Unknown place'}
     candidates = [
         {'title': f'Candidate {index}', 'url': f'https://wikimapia.org/{index}',

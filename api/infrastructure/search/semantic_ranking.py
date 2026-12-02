@@ -38,7 +38,7 @@ def rank_candidates(endpoint: str, place: dict, candidates: list[dict]) -> list[
     if not any(documents):
         return candidates
     try:
-        with httpx.Client(timeout=httpx.Timeout(90, connect=2)) as client:
+        with httpx.Client(timeout=httpx.Timeout(3, connect=2)) as client:
             response = client.post(
                 f'{endpoint.rstrip("/")}/rank',
                 json={'query': _place_text(place), 'documents': documents},

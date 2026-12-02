@@ -35,6 +35,42 @@ def test_same_explicit_alias_reaches_search_ranking_and_verification():
     assert verify_source(PLACE, candidate()).status == 'accepted'
 
 
+@pytest.mark.parametrize(('metadata', 'location'), [
+    ({'full_address': 'деревня Анашкино, Московская область'}, 'Анашкино Московская область'),
+    ({'region': 'Московская область'}, 'Московская область'),
+    ({'full_address': 'деревня Анашкино'}, 'Анашкино'),
+    ({}, ''),
+])
+def test_catalog_queries_include_available_geography(metadata, location):
+    queries = osint.generate_osint_queries({'name': 'Лагерь Восток', **metadata})
+    site_queries = [row.query for row in queries if row.strategy == 'site']
+    assert site_queries
+    subject = ' '.join(part for part in ('Лагерь Восток', location) if part)
+    assert all(query.startswith(f'{subject} (site:') for query in site_queries)
+    assert any('site:urban3p.ru' in query for query in site_queries)
+    assert any('site:swalker.ru' in query for query in site_queries)
+    assert len(queries) <= 6
+
+
+def test_catalog_queries_keep_geography_and_complete_operators_with_long_names():
+    place = {
+        'name': 'Заброшенный пионерский лагерь Восток ' * 4,
+        'full_address': 'деревня Александровка, Ленинградская область',
+    }
+    queries = osint.generate_osint_queries(place, max_queries=50)
+    site_queries = [row.query for row in queries if row.strategy == 'site']
+    assert site_queries
+    operators = []
+    for query in site_queries:
+        subject, sites = query.split(' (', 1)
+        assert subject.startswith('Заброшенный пионерский лагерь Восток')
+        assert subject.endswith('Александровка Ленинградская область')
+        assert len(query) <= 200
+        assert sites.endswith(')')
+        operators.extend(sites[:-1].split(' OR '))
+    assert sorted(operators) == sorted(f'site:{site}' for site in osint._QG_SITES)
+
+
 @pytest.mark.parametrize('identity', [
     {'latitude': 56.1},
     {'address': 'Тверская область'},
@@ -121,8 +157,9 @@ def test_alias_is_used_when_prioritizing_primary_page_fetches(monkeypatch):
     rows = [{'url': f'https://wikimapia.org/{i}', 'title': 'Чужой объект'} for i in range(4)]
     rows.append({'url': 'https://wikimapia.org/99', 'title': 'Полярная звезда'})
     osint_evidence.enrich_candidates(PLACE, rows, [])
-    assert 'https://wikimapia.org/99' in fetched
-    assert len(fetched) == 4
+    assert 'https://wikimapia.org/99' in fetched[:4]
+    # No evidence in the first batch: the remaining candidate is checked too.
+    assert len(fetched) == 5
 
 
 def test_yandex_discovery_uses_card_alias_before_fetching_gallery(monkeypatch):
