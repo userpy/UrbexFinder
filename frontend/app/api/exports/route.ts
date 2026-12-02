@@ -110,9 +110,15 @@ async function hasSession(
 
 // POST /api/exports
 export async function POST(request: Request) {
-  const expectedOrigin =
-    process.env.EXPORT_PUBLIC_ORIGIN ||
-    new URL(request.url).origin;
+  // Normalize the public URL; never trust forwarded host headers.
+  let expectedOrigin: string;
+  try {
+    const configured = new URL(process.env.EXPORT_PUBLIC_ORIGIN || request.url);
+    if (!["http:", "https:"].includes(configured.protocol)) throw new Error();
+    expectedOrigin = configured.origin;
+  } catch {
+    return json({ detail: "Некорректная настройка адреса сайта" }, 503);
+  }
 
   if (
     request.headers.get("origin") !==
