@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Building2,
   Images,
+  Info,
   Image as ImageIcon,
   Video,
   Globe,
@@ -649,8 +650,9 @@ function OsintReportDialog({
           </div>
         )}
         {report?.partial && !busy && !error && (
-          <p className="notice" role="status">
-            Отчёт загружен частично. Показаны доступные данные; обновите отчёт, чтобы повторить загрузку.
+          <p className="notice notice-info" role="status">
+            <Info size={18} aria-hidden="true" />
+            <span>Отчёт загружен частично. Показаны доступные данные; обновите отчёт, чтобы повторить загрузку.</span>
           </p>
         )}
         {report && (

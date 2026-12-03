@@ -33,14 +33,50 @@ def get_or_build_osint_report(
     runtime: _report_runtime.ReportRuntime | None = None,
 ) -> dict:
     """Serve a persisted report when present; otherwise build and store it."""
-    place_id = int(place['id'])
     runtime = runtime or _report_runtime.ReportRuntime()
-    stored = _reports_repository.load_osint_report(engine, place_id)
+    stored = _reports_repository.load_osint_report(engine, int(place['id']))
+    saved = _reports_verification._refilter_report(stored, place) if stored is not None else None
+    publish = runtime.on_update
+
+    def retain_photos(report):
+        if not saved or not saved.get('photos'):
+            return report
+        # Current source evidence takes precedence, including explicit conflicts.
+        # Recover old parents only when discovery has not examined them yet.
+        current_keys = {_sources_identity.source_key(row.get('url'))
+                        for row in report.get('items', [])}
+        current_keys.update(_sources_identity.source_key(row['candidate'].get('url'))
+                            for row in report.get('verification', {}).get('sources', []))
+        photo_parents = {_sources_identity.source_key(photo.get('source_url')) for photo in saved['photos']}
+        parents = [item for item in _reports_verification._verified_items(saved)
+                   if _sources_identity.source_key(item.get('url')) in photo_parents - current_keys]
+        return _reports_verification._verify_report(dict(
+            report, items=[*report.get('items', []), *parents],
+            photos=[*report.get('photos', []), *saved['photos']],
+        ), place)
+
+    if publish:
+        runtime.on_update = lambda event: publish(dict(event, report=retain_photos(event['report'])))
+    try:
+        return _get_or_build_osint_report(
+            engine, url, origin, place, vk_token=vk_token, semantic_url=semantic_url,
+            refresh=refresh, runtime=runtime, stored=stored, retain_photos=retain_photos,
+        )
+    finally:
+        runtime.on_update = publish
+
+
+def _get_or_build_osint_report(
+    engine, url, origin, place, *, vk_token, semantic_url, refresh, runtime, stored, retain_photos,
+) -> dict:
+    place_id = int(place['id'])
     if stored is not None:
         runtime.publish(_reports_verification._refilter_report(stored, place), 'cached')
 
     def persist(report):
         report = runtime.annotate(report)
+        if report.get('partial'):
+            report = retain_photos(report)
         if runtime.remaining <= 0:
             return _reports_repository._report_for_response(report, cached=False, updated_at=None)
         return _reports_repository.save_osint_report(engine, place_id, report)

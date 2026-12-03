@@ -130,6 +130,57 @@ def test_partial_reports_have_shorter_cache_lifetime():
     assert not _reports_repository._report_is_stale({'search_completed_at': 100}, now=401)
 
 
+@pytest.mark.parametrize('outcome', ['timeout', 'partial', 'complete', 'conflict'])
+def test_refresh_keeps_verified_saved_photos_until_gallery_finishes(monkeypatch, outcome):
+    place = {'id': 3331, 'name': 'Гостиница «Трудовые резервы»',
+             'latitude': 55.8463, 'longitude': 37.4579}
+    source = {'title': place['name'], 'url': 'https://urban3p.ru/object707', 'score': 1}
+    photo = {'title': place['name'], 'source_url': source['url'], 'query': source['url'],
+             'image_url': 'https://img04.urban3p.ru/up/o/707/gallery/752471.jpg',
+             'engine': 'urban3p', 'score': 12.5}
+    stored = {'place_id': place['id'], 'items': [source], 'photos': [photo]}
+    saved = []
+    release, finished = Event(), Event()
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: deepcopy(stored))
+    monkeypatch.setattr(_reports_repository, 'save_osint_report',
+                        lambda engine, place_id, report: saved.append(deepcopy(report)) or report)
+
+    def build(*args, runtime, **kwargs):
+        items = []
+        if outcome == 'conflict':
+            items = [dict(source, page_identity={
+                'source_key': 'urban3p.ru:707', 'title': place['name'],
+                'latitude': 59.9, 'longitude': 30.3,
+            })]
+        report = {'place_id': place['id'], 'items': items, 'photos': [], 'photos_total': 0}
+        runtime.publish(report, 'sources')
+        if outcome == 'timeout':
+            release.wait(2)
+            finished.set()
+        if outcome != 'complete':
+            runtime.incomplete.add('site_photos')
+        return report
+
+    monkeypatch.setattr(_reports_assembly, 'build_osint_report', build)
+    try:
+        events = list(report_events(lambda runtime: _reports_cache.get_or_build_osint_report(
+            None, 'https://search', '', place, refresh=True, runtime=runtime,
+        ), runtime=ReportRuntime(seconds=0.15)))
+        assert events[-1]['type'] == 'complete'
+        report = events[-1]['report']
+        assert report['photos'] == ([photo] if outcome in {'timeout', 'partial'} else [])
+        if outcome == 'partial':
+            assert saved[-1]['photos'] == [photo]
+        elif outcome == 'timeout':
+            assert not saved
+        if outcome != 'complete':
+            assert report['partial'] is True
+    finally:
+        release.set()
+        if outcome == 'timeout':
+            assert finished.wait(1)
+
+
 def test_streaming_http_keeps_access_checks_and_json_compatibility():
     app = FastAPI()
     app.include_router(router)

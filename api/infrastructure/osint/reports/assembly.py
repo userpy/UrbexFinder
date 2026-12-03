@@ -154,16 +154,30 @@ def _build_osint_report(
         'url',
         _limits._MAX_RESULTS,
     )
-    runtime.publish(_reports_verification._verify_report({
+    snapshot = {
         'place_id': place['id'], 'place_name': place.get('name'),
         'source': 'searxng', 'queries': queries, 'image_queries': image_queries,
         'items': merged, 'total': len(merged), 'photos': [], 'photos_total': 0,
         'source_candidates': source_candidates, 'photo_candidates': photo_candidates,
         'search_diagnostics': search_diagnostics, 'cached': False,
-    }, place), 'sources')
+    }
+    runtime.publish(_reports_verification._verify_report(snapshot, place), 'sources')
+
+    def publish_photos(*batches):
+        # The outer deadline returns the last published snapshot. Publish each
+        # completed gallery before another provider can consume the remaining
+        # budget, and recheck provenance just as for the final report.
+        photos = _sources_merge._merge_round_robin(batches, 'image_url', _limits._MAX_PHOTOS)
+        if photos:
+            runtime.publish(_reports_verification._verify_report(
+                dict(snapshot, photos=photos, photos_total=len(photos)), place,
+            ), 'photos')
+
+    publish_photos(searched_photos, verified_image_photos)
     curated_photos = runtime.run('description_photos', _photos_collection.description_photos_for_links,
                                  photo_links, vk_token=vk_token, limit=_limits._MAX_PHOTOS, place=place,
                                  default=[])
+    publish_photos(curated_photos, searched_photos, verified_image_photos)
     # Always scrape Urban3P/Swalker/… galleries — Yandex/Maps curated hits
     # must not consume the whole photo budget before catalog pages run.
     _SITE_GALLERY_RESERVE = 6
@@ -192,6 +206,7 @@ def _build_osint_report(
     urban_budget = min(8, _limits._MAX_PHOTOS)
     urban_from_search = runtime.run('urban3p_photos', _providers_urban3p.urban3p_photos_for_links,
                                     scrape_links, urban_budget, default=[])
+    publish_photos(urban_from_search, curated_photos, searched_photos, verified_image_photos)
     other_budget = max(0, catalog_budget - min(len(urban_from_search), _SITE_GALLERY_RESERVE))
     # The STALK_ZKTMO map forbids copying map content without written consent.
     # Treat its pages as search evidence only; never auto-extract its galleries.
@@ -213,6 +228,7 @@ def _build_osint_report(
         'image_url',
         _limits._MAX_PHOTOS,
     )
+    publish_photos(photos)
     if not merged and photos:
         # Photos already filtered; still re-check promoted landing pages.
         merged = _sources_merge._sources_from_photos(photos)

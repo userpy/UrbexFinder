@@ -11,11 +11,13 @@ import infrastructure.osint.sources.evidence as _sources_evidence
 import time as _time
 import httpx
 import pytest
+from threading import Event
 
 from domain.rules import DomainError
 
 from infrastructure.osint.sources.identity import source_key
 from infrastructure.osint.sources.evidence import enrich_candidates as real_enrich_candidates
+from infrastructure.osint.report_runtime import ReportRuntime, report_events
 
 
 PLACE = {
@@ -62,6 +64,53 @@ def search_backend(monkeypatch):
 
 def build(place=PLACE):
     return _reports_assembly._build_osint_report('https://search.example', 'https://urbex.example', place)
+
+
+@pytest.mark.parametrize('slow_stage', ['urban3p', 'site'])
+def test_completed_gallery_survives_later_provider_timeout(search_backend, monkeypatch, slow_stage):
+    place = {
+        'id': 3331, 'name': 'Гостиница «Трудовые резервы»',
+        'full_address': 'проезд Досфлота, Москва',
+        'latitude': 55.8463, 'longitude': 37.4579,
+    }
+    source = {'title': place['name'], 'url': 'https://urban3p.ru/object707', 'score': 1}
+    photo = {
+        'title': place['name'], 'source_url': source['url'], 'query': source['url'],
+        'image_url': 'https://img04.urban3p.ru/up/o/707/gallery/752471.jpg',
+        'engine': 'urban3p', 'score': 12.5,
+    }
+    unrelated = dict(photo, source_url='https://urban3p.ru/object999',
+                     query='https://urban3p.ru/object999', image_url='https://img04.urban3p.ru/other.jpg')
+    search_backend(lambda p: [source] if p['categories'] == 'general' else [])
+    release, finished, entered = Event(), Event(), Event()
+
+    def blocked(*args, **kwargs):
+        entered.set()
+        release.wait(2)
+        finished.set()
+        return []
+
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links',
+                        lambda *args, **kwargs: [photo, unrelated] if slow_stage == 'urban3p' else [])
+    monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links',
+                        blocked if slow_stage == 'urban3p' else lambda *args, **kwargs: [photo, unrelated])
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', blocked)
+    runtime = ReportRuntime(seconds=0.3)
+    try:
+        events = list(report_events(lambda runtime: _reports_assembly.build_osint_report(
+            'https://search.example', '', place, runtime=runtime,
+        ), runtime=runtime))
+        assert entered.is_set()
+        assert events[-1]['type'] == 'complete'
+        report = events[-1]['report']
+        assert report['partial'] is True
+        assert report['photos_total'] == 1
+        assert report['photos'] == [photo]
+        assert any(event.get('phase') == 'photos' and event['report']['photos'] == [photo]
+                   for event in events)
+    finally:
+        release.set()
+        assert finished.wait(1)
 
 
 def test_sufficient_verified_sources_stop_after_primary_search(search_backend):
