@@ -1,9 +1,30 @@
+import httpx as _httpx
+import infrastructure.osint.photos.collection as _photos_collection
+import infrastructure.osint.photos.filtering as _photos_filtering
+import infrastructure.osint.providers.dzen as _providers_dzen
+import infrastructure.osint.providers.generic as _providers_generic
+import infrastructure.osint.providers.rutube as _providers_rutube
+import infrastructure.osint.providers.swalker as _providers_swalker
+import infrastructure.osint.providers.urban3p as _providers_urban3p
+import infrastructure.osint.providers.urls as _providers_urls
+import infrastructure.osint.providers.vk as _providers_vk
+import infrastructure.osint.providers.yandex_maps as _providers_yandex_maps
+import infrastructure.osint.providers.youtube as _providers_youtube
+import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.reports.verification as _reports_verification
+import infrastructure.osint.search.client as _search_client
+import infrastructure.osint.search.queries as _search_queries
+import infrastructure.osint.sources.evidence as _sources_evidence
+import infrastructure.osint.sources.filtering as _sources_filtering
+import infrastructure.osint.sources.identity as _sources_identity
+import infrastructure.osint.sources.links as _sources_links
+import infrastructure.osint.sources.merge as _sources_merge
 import httpx
 from fastapi.testclient import TestClient
 from conftest import register, PLACE
 from test_elasticsearch import insert
-from infrastructure.osint import service as osint
-from infrastructure.osint.osint_assess import assess_osint_items
+
+from infrastructure.osint.reports.assessment import assess_osint_items
 
 
 def test_osint_assessment_security_and_condition_signals():
@@ -65,7 +86,7 @@ def test_osint_assessment_security_and_condition_signals():
 
 
 def test_osint_queries_cover_name_address_and_coordinates():
-    queries = osint._queries_for({
+    queries = _search_queries._queries_for({
         'name': 'Усадьба Липки',
         'full_address': 'Владимирская область, Александров',
         'region': 'Владимирская область',
@@ -83,10 +104,10 @@ def test_osint_queries_cover_name_address_and_coordinates():
         'Усадьба Липки Александров Владимирская область',
         'Усадьба Липки 56.40000, 38.72000',
     ]
-    name_only = osint._queries_for({'name': 'Только имя'})
+    name_only = _search_queries._queries_for({'name': 'Только имя'})
     assert name_only[0].startswith('Только имя (site:urban3p.ru')
     assert name_only[1] == 'Только имя'
-    assert osint._queries_for({
+    assert _search_queries._queries_for({
         'region': 'Москва', 'latitude': 55.75, 'longitude': 37.62,
     }) == [
         'Москва (site:urban3p.ru OR site:swalker.ru OR site:caves.ru'
@@ -97,14 +118,14 @@ def test_osint_queries_cover_name_address_and_coordinates():
         'Москва',
     ]
     # Long Nominatim dump → locality + compact oblast, not bare name.
-    long_region = osint._queries_for({
+    long_region = _search_queries._queries_for({
         'name': 'Лагерь',
         'region': 'СНТ "Краснофлотский", городской округ Щёлково, Московская область, Центральный федеральный округ, Россия',
         'full_address': 'СНТ "Краснофлотский", городской округ Щёлково, Московская область, Центральный федеральный округ, Россия',
         'latitude': 55.9,
         'longitude': 38.0,
     })
-    assert osint._settlement_label({
+    assert _search_queries._settlement_label({
         'full_address': 'СНТ "Краснофлотский", городской округ Щёлково, Московская область, Центральный федеральный округ, Россия',
         'region': 'СНТ "Краснофлотский", городской округ Щёлково, Московская область, Центральный федеральный округ, Россия',
     }) == 'Краснофлотский'
@@ -113,7 +134,7 @@ def test_osint_queries_cover_name_address_and_coordinates():
         'Лагерь Краснофлотский Московская область',
         'Лагерь 55.90000, 38.00000',
     ]
-    region_queries = osint._queries_for({
+    region_queries = _search_queries._queries_for({
         'name': 'Лагерь',
         'region': 'Московская область',
         'latitude': 55.9,
@@ -140,18 +161,18 @@ def test_osint_queries_include_settlement_from_address():
         'latitude': 55.67,
         'longitude': 36.98,
     }
-    assert osint._settlement_label(place) == 'Анашкино'
-    assert osint._search_location(place) == 'Анашкино Московская область'
-    queries = osint._queries_for(place)
+    assert _search_queries._settlement_label(place) == 'Анашкино'
+    assert _search_queries._search_location(place) == 'Анашкино Московская область'
+    queries = _search_queries._queries_for(place)
     assert 'Анашкино' in queries[0]
     assert 'Московская область' in queries[0]
     assert queries[1] == (
         'Пионерский лагерь "Дзержинец" Анашкино Московская область'
     )
-    image_queries = osint._image_queries_for(place)
+    image_queries = _search_queries._image_queries_for(place)
     assert 'Анашкино' in image_queries[0]
     # Matching prefers the card locality over a same-name camp elsewhere.
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь Дзержинец, Анашкино, Московская область',
             'image_url': 'https://cdn.example.org/mo.jpg',
@@ -167,7 +188,7 @@ def test_osint_queries_include_settlement_from_address():
         'Пионерский лагерь Дзержинец, Анашкино, Московская область',
     }
 
-    image_queries = osint._image_queries_for({
+    image_queries = _search_queries._image_queries_for({
         'name': 'Карьер',
         'region': 'Московская область',
         'latitude': 55.87326,
@@ -178,15 +199,15 @@ def test_osint_queries_include_settlement_from_address():
     assert image_queries[1].startswith('Карьер Московская область фото')
     assert 'backrooms' in image_queries[1]
     assert image_queries[2].startswith('Карьер 55.87326, 37.38085')
-    alone = osint._image_queries_for({
+    alone = _search_queries._image_queries_for({
         'name': 'Карьер', 'latitude': 55.87, 'longitude': 37.38,
     })
     assert alone[0].startswith('Карьер (urban3p OR swalker')
     assert alone[1].startswith('Карьер фото')
     assert alone[2].startswith('Карьер 55.87000, 37.38000')
     # Generic name alone must not search without location/coords.
-    assert osint._image_queries_for({'name': 'Заброшенный коттедж'}) == []
-    generic_geo = osint._image_queries_for({
+    assert _search_queries._image_queries_for({'name': 'Заброшенный коттедж'}) == []
+    generic_geo = _search_queries._image_queries_for({
         'name': 'Заброшенный коттедж',
         'region': 'Московская область',
         'latitude': 55.7,
@@ -199,7 +220,7 @@ def test_osint_queries_include_settlement_from_address():
 
 def test_osint_filters_game_and_meme_photos():
     place = {'name': 'Бомбоубежище на новой территории АЗЛК'}
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Бомбоубежище АЗЛК — архивное фото',
             'image_url': 'https://cdn.example.org/azlk.jpg',
@@ -235,7 +256,7 @@ def test_osint_filters_unrelated_cottage_listings():
         'region': 'Истринский район',
         'full_address': 'Истринский район, Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Заброшенный коттедж, Истринский район — репортаж',
             'image_url': 'https://cdn.example.org/istra.jpg',
@@ -278,13 +299,13 @@ def test_osint_photo_merge_keeps_urban3p_and_web_together():
         'score': 2.0,
         'query': 'w',
     } for i in range(12))
-    mixed = osint._merge_round_robin([urban, web], 'image_url', 12)
+    mixed = _sources_merge._merge_round_robin([urban, web], 'image_url', 12)
     engines = {item['engine'] for item in mixed}
     assert engines == {'urban3p', 'bing images'}
     assert sum(1 for item in mixed if item['engine'] == 'urban3p') == 6
     assert sum(1 for item in mixed if item['engine'] == 'bing images') == 6
     # Sequential merge would have dropped all web hits.
-    sequential = osint._merge([urban, web], 'image_url', 12)
+    sequential = _sources_merge._merge([urban, web], 'image_url', 12)
     assert {item['engine'] for item in sequential} == {'urban3p'}
 
 
@@ -306,7 +327,7 @@ def test_osint_photo_merge_does_not_let_maps_crowd_out_urban3p():
         'score': 11.0,
         'query': 'm',
     } for i in range(12))
-    mixed = osint._merge_round_robin([urban, maps], 'image_url', 12)
+    mixed = _sources_merge._merge_round_robin([urban, maps], 'image_url', 12)
     assert sum(1 for item in mixed if item['engine'] == 'urban3p') == 6
     assert sum(1 for item in mixed if item['engine'] == 'yandex_maps') == 6
 
@@ -317,7 +338,7 @@ def test_osint_drops_mordovia_sosnovy_bor_for_mo_place():
         'region': 'Московская область',
         'full_address': 'Богородский городской округ, Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Лагерь «Сосновый бор» (Московская область) / Учреждения',
             'image_url': 'https://img04.urban3p.ru/up/o/21337/gallery/1.jpg',
@@ -342,8 +363,8 @@ def test_settlement_from_gorodskoy_okrug():
         'full_address': 'городской округ Серпухов, Московская область, Россия',
         'region': 'городской округ Серпухов, Московская область, Россия',
     }
-    assert osint._settlement_label(place) == 'Серпухов'
-    assert osint._search_location(place) == 'Серпухов Московская область'
+    assert _search_queries._settlement_label(place) == 'Серпухов'
+    assert _search_queries._search_location(place) == 'Серпухов Московская область'
 
 
 def test_osint_filters_izhevsk_dzerzhinets_from_moscow_oblast():
@@ -351,7 +372,7 @@ def test_osint_filters_izhevsk_dzerzhinets_from_moscow_oblast():
         'name': 'Пионерский лагерь Дзержинец',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь Дзержинец (Московская область)',
             'image_url': 'https://cdn.example.org/mo.jpg',
@@ -372,7 +393,7 @@ def test_osint_filters_factory_when_place_is_camp():
         'name': 'Заброшенный лагерь часового завода Слава',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь Слава, 2-го Московского часового завода',
             'image_url': 'https://cdn.example.org/camp.jpg',
@@ -396,7 +417,7 @@ def test_osint_filters_factory_when_place_is_camp():
         'name': 'Заброшенный часовой завод Слава',
         'region': 'Москва',
     }
-    factory_kept = osint._filter_photos([
+    factory_kept = _photos_filtering._filter_photos([
         {
             'title': 'Заброшенный часовой завод «Слава» (Москва) / Архив',
             'image_url': 'https://img04.urban3p.ru/up/o/999/gallery/1.jpg',
@@ -418,7 +439,7 @@ def test_osint_filters_other_regions_for_same_name():
         'name': 'Пионерский лагерь Атлант',
         'region': 'Московская область',
     }
-    kept = osint._filter_sources([
+    kept = _sources_filtering._filter_sources([
         {
             'title': 'Пионерский лагерь Атлант в Подмосковье',
             'snippet': 'Заброшенный лагерь Московская область.',
@@ -444,7 +465,7 @@ def test_osint_filters_vostok_photos_from_other_oblasts():
         'name': 'Пионерский лагерь Восток',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь «Восток» (Московская область)',
             'image_url': 'https://cdn.example.org/mo.jpg',
@@ -475,7 +496,7 @@ def test_osint_filters_military_weapons_news_photos():
         'name': 'Войсковая часть 28376',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Заброшенная в/ч 28376, Московская область — фото',
             'image_url': 'https://cdn.example.org/unit.jpg',
@@ -516,7 +537,7 @@ def test_osint_filters_military_weapons_news_photos():
         'name': 'Войсковая часть',
         'region': 'Московская область',
     }
-    assert osint._filter_photos([
+    assert _photos_filtering._filter_photos([
         {
             'title': 'Российский производитель систем воздушно-космической обороны',
             'image_url': 'https://cdn.example.org/vko2.jpg',
@@ -524,7 +545,7 @@ def test_osint_filters_military_weapons_news_photos():
         },
     ], bare) == []
 
-    queries = osint._image_queries_for({
+    queries = _search_queries._image_queries_for({
         'name': 'Войсковая часть 28376',
         'region': 'Московская область',
         'latitude': 55.7,
@@ -537,15 +558,15 @@ def test_osint_filters_military_weapons_news_photos():
 
 
 def test_osint_ranks_urbex_sites_above_generic_web():
-    assert osint._is_urbex_site_url('https://urban3p.ru/object1')
-    assert osint._is_urbex_site_url('https://img04.urban3p.ru/up/o/1/photo.jpg')
-    assert osint._is_urbex_site_url('https://swalker.ru/post')
-    assert osint._is_urbex_site_url('https://caves.ru/cave/1')
-    assert osint._is_urbex_site_url('https://www.planetadorog.ru/t/x')
-    assert osint._is_urbex_site_url('https://urbexstalker.com/ru/x')
-    assert osint._is_urbex_site_url('https://www.geocaching.com/geocache/GC1')
-    assert osint._is_urbex_site_url('https://geocaching.ru/cache/1')
-    assert not osint._is_urbex_site_url('https://example.org/x')
+    assert _sources_filtering._is_urbex_site_url('https://urban3p.ru/object1')
+    assert _sources_filtering._is_urbex_site_url('https://img04.urban3p.ru/up/o/1/photo.jpg')
+    assert _sources_filtering._is_urbex_site_url('https://swalker.ru/post')
+    assert _sources_filtering._is_urbex_site_url('https://caves.ru/cave/1')
+    assert _sources_filtering._is_urbex_site_url('https://www.planetadorog.ru/t/x')
+    assert _sources_filtering._is_urbex_site_url('https://urbexstalker.com/ru/x')
+    assert _sources_filtering._is_urbex_site_url('https://www.geocaching.com/geocache/GC1')
+    assert _sources_filtering._is_urbex_site_url('https://geocaching.ru/cache/1')
+    assert not _sources_filtering._is_urbex_site_url('https://example.org/x')
 
 
 def test_osint_filters_tass_news_from_pushkino_photos():
@@ -553,7 +574,7 @@ def test_osint_filters_tass_news_from_pushkino_photos():
         'name': 'Пансионат Пушкино',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пансионат Пушкино, санаторий, Московская область, городской округ Пушкинский',
             'image_url': 'https://cdn.example.org/pushkino.jpg',
@@ -581,7 +602,7 @@ def test_osint_filters_bjhrk_museum_from_nazarovo_unit():
         'region': 'Московская область',
         'full_address': 'Московское малое кольцо, Дмитровский округ, Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'в/ч 51890 Назарово, Московская область, командный пункт',
             'image_url': 'https://cdn.example.org/nazarovo.jpg',
@@ -616,7 +637,7 @@ def test_osint_keeps_vladimir_oblast_urban3p_for_kudryavtsevo():
             'Кудрявцево, Кольчугинский муниципальный округ, Владимирская область'
         ),
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Детский лагерь «Кудрявцево» (Владимирская область) / Остальное',
             'image_url': 'https://img04.urban3p.ru/up/o/19631/gallery/769249.jpg',
@@ -647,7 +668,7 @@ def test_osint_filters_sverdlovsk_photos_for_tver_transfiguration_church():
             'Лосево, Кимрский муниципальный округ, Тверская область, Россия'
         ),
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Церковь Спаса Преображения (Тверская область) / Культура',
             'image_url': 'https://img04.urban3p.ru/up/o/1/photo.jpg',
@@ -700,7 +721,7 @@ def test_osint_filters_kazan_cathedral_photos_for_ryazan_church():
             'Рязанская область, Центральный федеральный округ, 391785, Россия'
         ),
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Собор Казанской иконы Божией Матери, православный храм, Казань, Вахитовский район',
             'image_url': 'https://cdn.example.org/kazan.jpg',
@@ -737,7 +758,7 @@ def test_osint_filters_poetic_geocache_away_from_borodino():
         ),
         'description': 'Источник: https://geocaching.su/cache/35864',
     }
-    kept = osint._filter_sources([
+    kept = _sources_filtering._filter_sources([
         {
             'engine': 'description',
             'category': 'geocache',
@@ -773,7 +794,7 @@ def test_osint_refilter_restores_description_geocache_link():
         'region': 'Кубинка-10, Московская область',
         'full_address': 'Кубинка-10, Московская область',
     }
-    restored = osint._refilter_report(
+    restored = _reports_verification._refilter_report(
         {
             'items': [
                 {
@@ -805,7 +826,7 @@ def test_osint_filters_offtopic_churches_for_bunyakovo():
             'городской округ Домодедово, Московская область'
         ),
     }
-    kept = osint._filter_sources([
+    kept = _sources_filtering._filter_sources([
         {
             'engine': 'description',
             'category': 'link',
@@ -850,7 +871,7 @@ def test_osint_filters_voskresenki_kyiv_photo():
         'name': 'Воскресенки',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Покровская церковь в селе Воскресенки, Московская область',
             'image_url': 'https://cdn.example.org/mo-church.jpg',
@@ -877,7 +898,7 @@ def test_osint_filters_tula_unit_from_murmansk_photos():
         'name': 'Войсковая часть 51280',
         'region': 'Тульская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'В/ч 51280, Тульская область — территория',
             'image_url': 'https://cdn.example.org/tula.jpg',
@@ -914,7 +935,7 @@ def test_osint_filters_volna_from_leningrad_oblast():
         'name': 'Пионерский лагерь Волна',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь «Волна» (Московская область)',
             'image_url': 'https://cdn.example.org/mo.jpg',
@@ -943,7 +964,7 @@ def test_osint_filters_ogonek_moscow_from_tula():
         'region': 'Тульская область',
         'full_address': 'Тульская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь «Огонёк» (Московск…',
             'image_url': 'https://img04.urban3p.ru/up/o/1/gallery/1.jpg',
@@ -979,7 +1000,7 @@ def test_osint_filters_ogonek_moscow_from_tula():
         'name': 'Пионерский лагерь Огонёк',
         'region': 'Московская область',
     }
-    mo_kept = osint._filter_photos([
+    mo_kept = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь «Огонёк» (Московск…',
             'image_url': 'https://img04.urban3p.ru/up/o/1/gallery/1.jpg',
@@ -1001,7 +1022,7 @@ def test_osint_filters_wrong_recreation_bases():
         'name': 'Заброшенная база отдыха Жохово',
         'region': 'Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'Заброшенная база отдыха Жохово - YouTube',
             'image_url': 'https://cdn.example.org/zhokhovo.jpg',
@@ -1034,7 +1055,7 @@ def test_osint_filters_generic_hangar_noise():
         'region': 'Московская область',
     }
     # Only oblast — too vague, drop everything including MO news fires.
-    assert osint._filter_photos([
+    assert _photos_filtering._filter_photos([
         {
             'title': 'В подмосковных Мытищах полыхает заброшенный спортивный ангар',
             'image_url': 'https://cdn.example.org/fire.jpg',
@@ -1052,7 +1073,7 @@ def test_osint_filters_generic_hangar_noise():
         'region': 'Мытищи',
         'full_address': 'Мытищи, Московская область',
     }
-    kept = osint._filter_photos([
+    kept = _photos_filtering._filter_photos([
         {
             'title': 'В подмосковных Мытищах полыхает заброшенный спортивный ангар',
             'image_url': 'https://cdn.example.org/fire.jpg',
@@ -1072,7 +1093,7 @@ def test_osint_filters_berezki_from_sverdlovsk():
         'name': 'Пионерский лагерь Березки',
         'region': 'Московская область',
     }
-    photos = osint._filter_photos([
+    photos = _photos_filtering._filter_photos([
         {
             'title': 'Пионерский лагерь «Березки» (Свердловская область) / Остальное',
             'image_url': 'https://cdn.example.org/sv.jpg',
@@ -1090,7 +1111,7 @@ def test_osint_filters_berezki_from_sverdlovsk():
         },
     ], place)
     assert {p['title'] for p in photos} == {'Березки в Подмосковье — репортаж'}
-    promoted = osint._filter_sources(osint._sources_from_photos(photos), place)
+    promoted = _sources_filtering._filter_sources(_sources_merge._sources_from_photos(photos), place)
     assert len(promoted) == 1
     assert 'Подмосковье' in promoted[0]['title']
 
@@ -1098,19 +1119,19 @@ def test_osint_filters_berezki_from_sverdlovsk():
 def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
     place_id = insert(client.app, 'Усадьба Липки')
     url = f'/api/places/{place_id}/osint-report'
-    from infrastructure.osint.osint_identity import source_key
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: [
+    from infrastructure.osint.sources.identity import source_key
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: [
         dict(row, page_identity={'source_key': source_key(row['url']),
              'latitude': 55.75, 'longitude': 37.62}) for row in rows
     ])
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'site_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', lambda *args, **kwargs: [])
 
     monkeypatch.setattr(client.app.state.config, 'searxng_url', '')
     assert client.get(url).status_code == 503
 
-    osint.clear_search_cache()
+    _search_client.clear_search_cache()
     monkeypatch.setattr(client.app.state.config, 'searxng_url', 'https://xng.example')
     calls = []
 
@@ -1177,7 +1198,7 @@ def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
     transport = httpx.MockTransport(handler)
     original = httpx.Client
     monkeypatch.setattr(
-        osint.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=transport).get(*args, **kwargs),
     )
@@ -1218,9 +1239,9 @@ def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
     assert calls
     first_calls = len(calls)
 
-    osint.clear_search_cache()
+    _search_client.clear_search_cache()
     monkeypatch.setattr(
-        osint.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: (_ for _ in ()).throw(httpx.ConnectError('down')),
     )
@@ -1237,16 +1258,16 @@ def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
 def test_osint_report_keeps_sources_when_images_fail(client, monkeypatch):
     place_id = insert(client.app, 'Усадьба Липки')
     url = f'/api/places/{place_id}/osint-report'
-    from infrastructure.osint.osint_identity import source_key
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: [
+    from infrastructure.osint.sources.identity import source_key
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: [
         dict(row, page_identity={'source_key': source_key(row['url']),
              'latitude': 55.75, 'longitude': 37.62}) for row in rows
     ])
-    osint.clear_search_cache()
+    _search_client.clear_search_cache()
     monkeypatch.setattr(client.app.state.config, 'searxng_url', 'https://xng.example')
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'site_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', lambda *args, **kwargs: [])
 
     def handler(request: httpx.Request):
         if request.url.params.get('categories') == 'images':
@@ -1263,7 +1284,7 @@ def test_osint_report_keeps_sources_when_images_fail(client, monkeypatch):
     transport = httpx.MockTransport(handler)
     original = httpx.Client
     monkeypatch.setattr(
-        osint.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=transport).get(*args, **kwargs),
     )
@@ -1279,11 +1300,11 @@ def test_osint_report_keeps_sources_when_images_fail(client, monkeypatch):
 def test_osint_report_keeps_photos_when_general_fails(client, monkeypatch):
     place_id = insert(client.app, 'Усадьба Липки')
     url = f'/api/places/{place_id}/osint-report'
-    osint.clear_search_cache()
+    _search_client.clear_search_cache()
     monkeypatch.setattr(client.app.state.config, 'searxng_url', 'https://xng.example')
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'site_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', lambda *args, **kwargs: [])
 
     def handler(request: httpx.Request):
         if request.url.params.get('categories') == 'images':
@@ -1301,7 +1322,7 @@ def test_osint_report_keeps_photos_when_general_fails(client, monkeypatch):
     transport = httpx.MockTransport(handler)
     original = httpx.Client
     monkeypatch.setattr(
-        osint.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=transport).get(*args, **kwargs),
     )
@@ -1338,9 +1359,9 @@ def test_osint_report_hides_pending_from_strangers(client, monkeypatch):
 
 
 def test_links_from_description_parses_markdown_and_bare():
-    from infrastructure.osint import osint_description as od
 
-    links = od.links_from_description(
+
+    links = _sources_links.links_from_description(
         'Фото в [группе](https://vk.com/club42) и ещё https://urban3p.ru/place.'
     )
     assert [item['url'] for item in links] == [
@@ -1354,7 +1375,7 @@ def test_links_from_description_parses_markdown_and_bare():
 
 
 def test_vk_photos_for_links_fetches_wall_album(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     def handler(request: httpx.Request):
         method = request.url.path.rsplit('/', 1)[-1]
@@ -1380,11 +1401,11 @@ def test_vk_photos_for_links_fetches_wall_album(monkeypatch):
     transport = httpx.MockTransport(handler)
     original = httpx.Client
     monkeypatch.setattr(
-        od.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=transport).get(*args, **kwargs),
     )
-    photos = od.vk_photos_for_links(
+    photos = _providers_vk.vk_photos_for_links(
         'token',
         [{'url': 'https://vk.com/club42', 'title': 'группа'}],
     )
@@ -1393,11 +1414,11 @@ def test_vk_photos_for_links_fetches_wall_album(monkeypatch):
     assert photos[0]['image_url'] == 'https://cdn.vk/big.jpg'
     assert photos[0]['source_url'] == 'https://vk.com/club42'
     assert photos[0]['photo_page_url'] == 'https://vk.com/photo-42_9'
-    assert od.vk_photos_for_links('', [{'url': 'https://vk.com/club42'}]) == []
+    assert _providers_vk.vk_photos_for_links('', [{'url': 'https://vk.com/club42'}]) == []
 
 
 def test_vk_html_scrape_public_group_without_token(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = r'''
     <html><body>
@@ -1408,20 +1429,20 @@ def test_vk_html_scrape_public_group_without_token(monkeypatch):
       {"url":"https:\/\/sun9-2.userapi.com\/emoji\/skip.png"}
     </body></html>
     '''
-    monkeypatch.setattr(od, '_fetch_vk_html', lambda url: html)
-    photos = od.vk_photos_for_links('', [{'url': 'https://vk.com/club1641227', 'title': 'Тимуровец'}])
+    monkeypatch.setattr(_providers_vk, '_fetch_vk_html', lambda url: html)
+    photos = _providers_vk.vk_photos_for_links('', [{'url': 'https://vk.com/club1641227', 'title': 'Тимуровец'}])
     urls = {item['image_url'] for item in photos}
     assert 'https://sun9-54.userapi.com/cover/big.jpg' in urls
     assert 'https://sun9-1.userapi.com/impg/wall/photo.jpg' in urls
     assert all('emoji' not in u for u in urls)
-    sources = od.vk_sources_for_links('', [{'url': 'https://vk.com/club1641227', 'title': 'Тимуровец'}])
+    sources = _providers_vk.vk_sources_for_links('', [{'url': 'https://vk.com/club1641227', 'title': 'Тимуровец'}])
     assert sources
     assert 'санаторный' in sources[0]['snippet'].casefold()
     assert any('смена закрыта' in (s.get('snippet') or '').casefold() for s in sources)
 
 
 def test_vk_sources_for_links_group_and_wall(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     def handler(request: httpx.Request):
         method = request.url.path.rsplit('/', 1)[-1]
@@ -1453,11 +1474,11 @@ def test_vk_sources_for_links_group_and_wall(monkeypatch):
     transport = httpx.MockTransport(handler)
     original = httpx.Client
     monkeypatch.setattr(
-        od.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=transport).get(*args, **kwargs),
     )
-    sources = od.vk_sources_for_links(
+    sources = _providers_vk.vk_sources_for_links(
         'token',
         [{'url': 'https://vk.com/club42', 'title': 'группа'}],
     )
@@ -1467,12 +1488,12 @@ def test_vk_sources_for_links_group_and_wall(monkeypatch):
     assert 'Без охраны' in sources[0]['snippet']
     assert any(row['url'] == 'https://vk.com/wall-42_7' for row in sources)
     # Without token still soft-scrapes public HTML when available.
-    monkeypatch.setattr(od, '_fetch_vk_html', lambda url: '')
-    assert od.vk_sources_for_links('', [{'url': 'https://vk.com/club42'}]) == []
+    monkeypatch.setattr(_providers_vk, '_fetch_vk_html', lambda url: '')
+    assert _providers_vk.vk_sources_for_links('', [{'url': 'https://vk.com/club42'}]) == []
 
 
 def test_dzen_photos_extracted_from_article_html(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = '''
     <html><head>
@@ -1503,8 +1524,8 @@ def test_dzen_photos_extracted_from_article_html(monkeypatch):
         def get(self, url):
             return FakeResponse()
 
-    monkeypatch.setattr(od.httpx, 'Client', FakeClient)
-    photos = od.dzen_photos_for_links([{'url': 'https://dzen.ru/a/Zd8FzEtrLyWvzrz5', 'title': 'Лагерь'}])
+    monkeypatch.setattr(_httpx, 'Client', FakeClient)
+    photos = _providers_dzen.dzen_photos_for_links([{'url': 'https://dzen.ru/a/Zd8FzEtrLyWvzrz5', 'title': 'Лагерь'}])
     urls = {item['image_url'] for item in photos}
     assert 'https://avatars.mds.yandex.net/get-zen_doc/123/orig' in urls
     assert 'https://avatars.mds.yandex.net/get-zen_doc/456/scale_1200' in urls
@@ -1513,7 +1534,7 @@ def test_dzen_photos_extracted_from_article_html(monkeypatch):
 
 
 def test_urban3p_photos_from_object_link(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = '''
     <html><head>
@@ -1528,10 +1549,10 @@ def test_urban3p_photos_from_object_link(monkeypatch):
     </body></html>
     '''
 
-    monkeypatch.setattr(od, '_fetch_urban3p_html', lambda url: html)
-    links = od.links_from_description('Карточка https://urban3p.ru/object5161')
+    monkeypatch.setattr(_providers_urban3p, '_fetch_urban3p_html', lambda url: html)
+    links = _sources_links.links_from_description('Карточка https://urban3p.ru/object5161')
     assert links[0]['category'] == 'urban3p'
-    photos = od.urban3p_photos_for_links(links)
+    photos = _providers_urban3p.urban3p_photos_for_links(links)
     urls = {item['image_url'] for item in photos}
     assert 'https://img04.urban3p.ru/up/o/5161/photo.jpg' in urls
     assert 'https://img04.urban3p.ru/up/o/5161/gallery/570228.jpg' in urls
@@ -1543,10 +1564,10 @@ def test_urban3p_photos_from_object_link(monkeypatch):
 
 
 def test_urban3p_photos_cover_fallback_when_html_unavailable(monkeypatch):
-    from infrastructure.osint import osint_description as od
 
-    monkeypatch.setattr(od, '_fetch_urban3p_html', lambda url: '')
-    photos = od.urban3p_photos_for_links([
+
+    monkeypatch.setattr(_providers_urban3p, '_fetch_urban3p_html', lambda url: '')
+    photos = _providers_urban3p.urban3p_photos_for_links([
         {
             'url': 'https://urban3p.ru/object777',
             'title': 'Государственный детский сад (Москва) / Учреждения',
@@ -1557,11 +1578,11 @@ def test_urban3p_photos_cover_fallback_when_html_unavailable(monkeypatch):
     assert photos[0]['source_url'] == 'https://urban3p.ru/object777'
     assert photos[0]['engine'] == 'urban3p'
     assert 'детский сад' in photos[0]['title'].casefold()
-    assert od._URBAN3P_IMPERSONATE[0] in {'chrome136', 'chrome131', 'chrome124'}
+    assert _providers_urban3p._URBAN3P_IMPERSONATE[0] in {'chrome136', 'chrome131', 'chrome124'}
 
 
 def test_urban3p_photos_from_blog_and_cdn_link(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     blog_html = '''
     <html><head>
@@ -1595,9 +1616,9 @@ def test_urban3p_photos_from_blog_and_cdn_link(monkeypatch):
             return object_html
         return ''
 
-    monkeypatch.setattr(od, '_fetch_urban3p_html', fake_fetch)
+    monkeypatch.setattr(_providers_urban3p, '_fetch_urban3p_html', fake_fetch)
 
-    blog_photos = od.urban3p_photos_for_links([
+    blog_photos = _providers_urban3p.urban3p_photos_for_links([
         {'url': 'https://urban3p.ru/blogs/36530', 'title': 'Соколенок'},
     ])
     blog_urls = {item['image_url'] for item in blog_photos}
@@ -1609,7 +1630,7 @@ def test_urban3p_photos_from_blog_and_cdn_link(monkeypatch):
     assert all(item['engine'] == 'urban3p' for item in blog_photos)
     assert blog_photos[0]['source_url'] == 'https://urban3p.ru/blogs/36530'
 
-    cdn_photos = od.urban3p_photos_for_links([
+    cdn_photos = _providers_urban3p.urban3p_photos_for_links([
         {
             'url': 'https://img04.urban3p.ru/up/o/5161/gallery/999.jpg',
             'title': 'CDN',
@@ -1619,14 +1640,14 @@ def test_urban3p_photos_from_blog_and_cdn_link(monkeypatch):
         'https://img04.urban3p.ru/up/o/5161/photo.jpg',
         'https://img04.urban3p.ru/up/o/5161/gallery/111.jpg',
     }
-    assert od._urban3p_object_id(
+    assert _providers_urls._urban3p_object_id(
         'https://img04.urban3p.ru/up/o/5161/gallery/999.jpg',
     ) == '5161'
-    assert od._urban3p_blog_id('https://urban3p.ru/blogs/36530') == '36530'
+    assert _providers_urls._urban3p_blog_id('https://urban3p.ru/blogs/36530') == '36530'
 
 
 def test_swalker_photos_from_article_link(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = '''
     <html><head>
@@ -1642,10 +1663,10 @@ def test_swalker_photos_from_article_link(monkeypatch):
     </body></html>
     '''
     page = 'https://swalker.ru/other/4033-pionerskiy-lager-yubileynyy-mo.html'
-    monkeypatch.setattr(od, '_fetch_swalker_html', lambda url: html)
-    links = od.links_from_description(f'Репортаж {page}')
+    monkeypatch.setattr(_providers_swalker, '_fetch_swalker_html', lambda url: html)
+    links = _sources_links.links_from_description(f'Репортаж {page}')
     assert links[0]['category'] == 'swalker'
-    photos = od.swalker_photos_for_links([{'url': page, 'title': 'Юбилейный'}])
+    photos = _providers_swalker.swalker_photos_for_links([{'url': page, 'title': 'Юбилейный'}])
     urls = {item['image_url'] for item in photos}
     assert 'https://swalker.ru/uploads/posts/2018-06/1529574787_swalker.org_3wrzuzj2scu.jpg' in urls
     assert 'https://swalker.ru/uploads/posts/2018-06/1529574854_swalker.org_ea5c3b_zzt8.jpg' in urls
@@ -1657,9 +1678,9 @@ def test_swalker_photos_from_article_link(monkeypatch):
 
 
 def test_youtube_and_rutube_photos_from_links(monkeypatch):
-    from infrastructure.osint import osint_description as od
 
-    yt = od.youtube_photos_for_links([
+
+    yt = _providers_youtube.youtube_photos_for_links([
         {'url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'title': 'Лагерь обзор'},
         {'url': 'https://youtu.be/dQw4w9WgXcQ', 'title': 'dup'},
     ])
@@ -1668,14 +1689,14 @@ def test_youtube_and_rutube_photos_from_links(monkeypatch):
     assert yt[0]['image_url'] == 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg'
 
     monkeypatch.setattr(
-        od,
+        _providers_rutube,
         '_rutube_thumbnail',
         lambda video_id: (
             'https://pic.rtbcdn.ru/video/demo.jpg',
             'Рутube ролик',
         ),
     )
-    rt = od.rutube_photos_for_links([
+    rt = _providers_rutube.rutube_photos_for_links([
         {
             'url': 'https://rutube.ru/video/0159941b24c63763c4a9aed839fad682/',
             'title': '',
@@ -1688,10 +1709,10 @@ def test_youtube_and_rutube_photos_from_links(monkeypatch):
 
 
 def test_site_photos_for_links_combines_sources(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     monkeypatch.setattr(
-        od,
+        _providers_vk,
         'vk_photos_for_links',
         lambda token, links, limit=12: [{
             'title': 'vk',
@@ -1704,7 +1725,7 @@ def test_site_photos_for_links_combines_sources(monkeypatch):
         }][:limit],
     )
     monkeypatch.setattr(
-        od,
+        _providers_urban3p,
         'urban3p_photos_for_links',
         lambda links, limit=12: [{
             'title': 'u3',
@@ -1716,9 +1737,9 @@ def test_site_photos_for_links_combines_sources(monkeypatch):
             'query': 'https://urban3p.ru/object1',
         }][:limit],
     )
-    monkeypatch.setattr(od, 'swalker_photos_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_providers_swalker, 'swalker_photos_for_links', lambda *a, **k: [])
     monkeypatch.setattr(
-        od,
+        _providers_youtube,
         'youtube_photos_for_links',
         lambda links, limit=12: [{
             'title': 'yt',
@@ -1730,9 +1751,9 @@ def test_site_photos_for_links_combines_sources(monkeypatch):
             'query': 'https://www.youtube.com/watch?v=abc123',
         }][:limit],
     )
-    monkeypatch.setattr(od, 'rutube_photos_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_providers_rutube, 'rutube_photos_for_links', lambda *a, **k: [])
     monkeypatch.setattr(
-        od,
+        _providers_generic,
         'generic_page_photos_for_links',
         lambda links, limit=12, max_pages=5: [{
             'title': 'Планета',
@@ -1744,7 +1765,7 @@ def test_site_photos_for_links_combines_sources(monkeypatch):
             'query': 'https://www.planetadorog.ru/t/x',
         }][:limit],
     )
-    photos = od.site_photos_for_links([
+    photos = _photos_collection.site_photos_for_links([
         {'url': 'https://vk.com/club1'},
         {'url': 'https://urban3p.ru/object1'},
         {'url': 'https://www.youtube.com/watch?v=abc123'},
@@ -1755,7 +1776,7 @@ def test_site_photos_for_links_combines_sources(monkeypatch):
 
 
 def test_generic_page_photos_from_description_link(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = '''
     <html><head>
@@ -1772,8 +1793,8 @@ def test_generic_page_photos_from_description_link(monkeypatch):
     </body></html>
     '''
     page = 'http://podmoskovnye.ru/usadba/podmoskovnaya/82-solnechnogorskii/101-bersenevka'
-    monkeypatch.setattr(od, '_fetch_generic_html', lambda url: html)
-    photos = od.generic_page_photos_for_links([{'url': page, 'title': page}])
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', lambda url: html)
+    photos = _providers_generic.generic_page_photos_for_links([{'url': page, 'title': page}])
     urls = {item['image_url'] for item in photos}
     assert 'http://podmoskovnye.ru/images/stories/photos/2_podmoskov/bersenevka/01.jpg' in urls
     assert 'http://podmoskovnye.ru/images/stories/photos/2_podmoskov/bersenevka/post/sytin.jpg' in urls
@@ -1784,19 +1805,19 @@ def test_generic_page_photos_from_description_link(monkeypatch):
     assert photos[0]['engine'] == 'web_page'
     assert photos[0]['source_url'] == page
     # Specialized hosts stay on dedicated scrapers.
-    assert od.generic_page_photos_for_links([{'url': 'https://vk.com/club1'}]) == []
-    assert od.generic_page_photos_for_links([{'url': 'https://urban3p.ru/object1'}]) == []
-    assert od.generic_page_photos_for_links([{'url': 'https://www.youtube.com/watch?v=abc'}]) == []
+    assert _providers_generic.generic_page_photos_for_links([{'url': 'https://vk.com/club1'}]) == []
+    assert _providers_generic.generic_page_photos_for_links([{'url': 'https://urban3p.ru/object1'}]) == []
+    assert _providers_generic.generic_page_photos_for_links([{'url': 'https://www.youtube.com/watch?v=abc'}]) == []
 
 
 def test_description_photos_absorb_generic_pages(monkeypatch):
-    from infrastructure.osint import osint_description as od
 
-    monkeypatch.setattr(od, 'dzen_photos_for_links', lambda *a, **k: [])
-    monkeypatch.setattr(od, 'yandex_maps_photos_for_links', lambda *a, **k: [])
-    monkeypatch.setattr(od, 'yandex_maps_photos_for_place', lambda *a, **k: [])
+
+    monkeypatch.setattr(_providers_dzen, 'dzen_photos_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_providers_yandex_maps, 'yandex_maps_photos_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_providers_yandex_maps, 'yandex_maps_photos_for_place', lambda *a, **k: [])
     monkeypatch.setattr(
-        od,
+        _photos_collection,
         'site_photos_for_links',
         lambda links, limit=12, vk_token='': [{
             'title': 'Берсеневка',
@@ -1808,7 +1829,7 @@ def test_description_photos_absorb_generic_pages(monkeypatch):
             'query': links[0]['url'],
         }][:limit],
     )
-    photos = od.description_photos_for_links(
+    photos = _photos_collection.description_photos_for_links(
         [{'url': 'http://podmoskovnye.ru/usadba/x', 'title': 'x'}],
         limit=4,
     )
@@ -1817,7 +1838,7 @@ def test_description_photos_absorb_generic_pages(monkeypatch):
 
 
 def test_yandex_maps_photos_from_org_link(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = '''
     <html><head>
@@ -1848,12 +1869,12 @@ def test_yandex_maps_photos_from_org_link(monkeypatch):
         def get(self, url):
             return FakeResponse()
 
-    monkeypatch.setattr(od.httpx, 'Client', FakeClient)
-    links = od.links_from_description(
+    monkeypatch.setattr(_httpx, 'Client', FakeClient)
+    links = _sources_links.links_from_description(
         'Карточка https://yandex.ru/maps/org/pionerskiy_lager_smena/73025802915/'
     )
     assert links[0]['category'] == 'yandex_maps'
-    photos = od.yandex_maps_photos_for_links(links)
+    photos = _providers_yandex_maps.yandex_maps_photos_for_links(links)
     urls = {item['image_url'] for item in photos}
     assert 'https://avatars.mds.yandex.net/get-altay/10505037/2a0000019087ef29c5f721242339f79a4ba7/XXL_height' in urls
     assert 'https://avatars.mds.yandex.net/get-altay/14098455/2a0000019391ae014ab088229f8303ce6ed8/XXL_height' in urls
@@ -1862,7 +1883,7 @@ def test_yandex_maps_photos_from_org_link(monkeypatch):
 
 
 def test_yandex_maps_photos_for_place_matches_org(monkeypatch):
-    from infrastructure.osint import osint_description as od
+
 
     html = '''
     <html><head>
@@ -1891,8 +1912,8 @@ def test_yandex_maps_photos_for_place_matches_org(monkeypatch):
         def get(self, url):
             return FakeResponse()
 
-    monkeypatch.setattr(od.httpx, 'Client', FakeClient)
-    photos = od.yandex_maps_photos_for_place({
+    monkeypatch.setattr(_httpx, 'Client', FakeClient)
+    photos = _providers_yandex_maps.yandex_maps_photos_for_place({
         'name': 'Пионерский лагерь Смена',
         'latitude': 55.154692,
         'longitude': 37.413277,
@@ -1900,7 +1921,7 @@ def test_yandex_maps_photos_for_place_matches_org(monkeypatch):
     assert len(photos) == 1
     assert photos[0]['engine'] == 'yandex_maps'
     assert 'get-altay' in photos[0]['image_url']
-    assert od.yandex_maps_photos_for_place({
+    assert _providers_yandex_maps.yandex_maps_photos_for_place({
         'name': 'Совершенно другой объект',
         'latitude': 55.154692,
         'longitude': 37.413277,
@@ -1909,9 +1930,9 @@ def test_yandex_maps_photos_for_place_matches_org(monkeypatch):
 
 def test_osint_report_uses_description_links_without_searxng(monkeypatch):
     # Keep the no-SearXNG path offline: live VK HTML would add a third source.
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    payload = osint.build_osint_report(
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    payload = _reports_assembly.build_osint_report(
         '',
         'http://localhost:3100',
         {
@@ -1931,9 +1952,9 @@ def test_osint_report_uses_description_links_without_searxng(monkeypatch):
 
 
 def test_osint_report_fetches_vk_photos_from_description(monkeypatch):
-    from infrastructure.osint import osint_description as od
 
-    osint.clear_search_cache()
+
+    _search_client.clear_search_cache()
 
     def searx_handler(request: httpx.Request):
         return httpx.Response(200, json={'results': []})
@@ -1977,16 +1998,16 @@ def test_osint_report_fetches_vk_photos_from_description(monkeypatch):
     vk_transport = httpx.MockTransport(vk_handler)
     original = httpx.Client
     monkeypatch.setattr(
-        osint.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=searx_transport).get(*args, **kwargs),
     )
     monkeypatch.setattr(
-        od.httpx,
+        _httpx,
         'get',
         lambda *args, **kwargs: original(transport=vk_transport).get(*args, **kwargs),
     )
-    payload = osint.build_osint_report(
+    payload = _reports_assembly.build_osint_report(
         'https://xng.example',
         'http://localhost:3100',
         {
@@ -2013,13 +2034,13 @@ def test_vague_radar_name_uses_description_subject_not_description_as_locality()
     place = {'name': 'Бывший Дунай', 'region': 'Московская область',
              'description': 'Заброшенная РЛС ДО "Дунай-3М" в народе "Шалаш". <br>Так вот тот самый шалаш...',
              'latitude': 55.4806, 'longitude': 36.6485}
-    assert osint._settlement_label(place) == ''
-    queries = osint._queries_for(place)
+    assert _search_queries._settlement_label(place) == ''
+    queries = _search_queries._queries_for(place)
     assert all('<br>' not in q and 'Так вот' not in q for q in queries)
     assert 'Дунай-3М' in queries[1]
     assert 'Шалаш' in queries[1]
     assert 'Московская область' in queries[1]
-    assert 'Дунай-3М' in osint._image_queries_for(place)[0]
+    assert 'Дунай-3М' in _search_queries._image_queries_for(place)[0]
 
 
 def test_image_search_landing_page_seeds_verified_gallery(monkeypatch):
@@ -2027,20 +2048,20 @@ def test_image_search_landing_page_seeds_verified_gallery(monkeypatch):
     place = {'id': 1, 'name': 'РЛС Дунай', 'latitude': 55.48, 'longitude': 36.64}
     photo = {'image_url': 'https://photos.wikimapia.org/p/00/01/02/03/04.jpg',
              'source_url': page, 'query': page, 'title': 'РЛС Дунай', 'engine': 'wikimapia', 'score': 12}
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *a, **k: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *a, **k: [])
-    monkeypatch.setattr(osint, 'urban3p_photos_for_links', lambda *a, **k: [])
-    monkeypatch.setattr(osint, '_search_soft', lambda url, origin, query, category:
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(_search_client, '_search_soft', lambda url, origin, query, category:
                         (dict(photo, engine='search'),) if category == 'images' else ())
     def enrich(place, rows, references, **kwargs):
-        return [dict(row, page_identity={'source_key': osint.source_key(row['url']),
+        return [dict(row, page_identity={'source_key': _sources_identity.source_key(row['url']),
                      'title': 'РЛС Дунай', 'latitude': 55.48, 'longitude': 36.64}) for row in rows]
-    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', enrich)
     calls = []
     def gallery(links, **kwargs):
         calls.extend(link['url'] for link in links)
         return [photo]
-    monkeypatch.setattr(osint, 'site_photos_for_links', gallery)
-    report = osint._build_osint_report('https://search.test', '', place)
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', gallery)
+    report = _reports_assembly._build_osint_report('https://search.test', '', place)
     assert page in calls
     assert report['photos'] == [photo]

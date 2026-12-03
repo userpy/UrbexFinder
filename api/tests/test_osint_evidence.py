@@ -1,3 +1,4 @@
+import infrastructure.osint.search.ranking as _search_ranking
 from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
 from threading import Event
@@ -6,9 +7,9 @@ from time import monotonic
 import httpx
 import pytest
 
-from infrastructure.osint import osint_evidence as evidence
-from infrastructure.osint.osint_identity import source_key, verify_source
-from infrastructure.osint.osint_sources import DISCOVERY_SCOPES, evidence_url_allowed
+import infrastructure.osint.sources.evidence as evidence
+from infrastructure.osint.sources.identity import source_key, verify_source
+from infrastructure.osint.search.scopes import DISCOVERY_SCOPES, evidence_url_allowed
 
 
 PLACE = {'name': 'Лагерь Восток', 'latitude': 55.9, 'longitude': 36.8}
@@ -181,12 +182,12 @@ def test_coordinate_conflicts_resume_verification_of_remaining_candidates(fetche
 
 
 def test_listing_pages_do_not_satisfy_adaptive_threshold(fetcher):
-    from infrastructure.osint import service
+
 
     junk = [{'url': f'https://caves.ru/category/{i}', 'title': PLACE['name'],
              'page_identity': identity(f'https://caves.ru/category/{i}')} for i in range(3)]
     calls = fetcher(identity)
-    rows = service._enrich_search_results(
+    rows = _search_ranking._enrich_search_results(
         PLACE, '', [tuple(junk + candidates(8))], [], [], budget=evidence.EvidenceBudget(),
     )
     assert len(calls) == 4

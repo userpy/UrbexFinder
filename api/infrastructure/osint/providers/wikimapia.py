@@ -44,7 +44,7 @@ def is_object_url(url: str) -> bool:
 
 def gallery_source_links(photos: list[dict], place: dict) -> list[dict]:
     """Present object sources as map links after verification and extraction."""
-    from .osint_identity import coordinates, source_key
+    from infrastructure.osint.sources.identity import coordinates, source_key
     output = []
     for photo in photos:
         source = str(photo.get('source_url') or '')

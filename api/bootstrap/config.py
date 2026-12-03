@@ -1,3 +1,4 @@
+from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +23,18 @@ class Settings(BaseSettings):
     semantic_url: str = ''
     vk_access_token: str = ''
     environment: str = 'development'
+
+    @field_validator('origin')
+    @classmethod
+    def normalize_origin(cls, value: str) -> str:
+        url = AnyHttpUrl(value.strip())
+        if (url.username is not None or url.password is not None
+                or url.path not in (None, '', '/')
+                or url.query is not None or url.fragment is not None):
+            raise ValueError('URBEX_ORIGIN must contain only scheme, host and optional port')
+        # A browser Origin has no trailing slash; normalize the configured URL,
+        # while keeping the request's Origin comparison strict.
+        return str(url).rstrip('/')
 
     def validate_runtime(self):
         if self.environment == 'production' and (not self.secure_cookie or not self.origin.startswith('https://')):

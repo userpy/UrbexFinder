@@ -3,8 +3,8 @@ from copy import deepcopy
 import pytest
 
 from domain.rules import DomainError
-from infrastructure.osint import wikimapia_discovery as discovery
-from infrastructure.osint.source_photos import source_photos
+import infrastructure.osint.providers.wikimapia_discovery as discovery
+from infrastructure.osint.photos.source_gallery import source_photos
 
 
 PLACE = {

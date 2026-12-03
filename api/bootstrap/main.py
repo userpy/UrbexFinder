@@ -5,11 +5,11 @@ from infrastructure.search.elasticsearch import ElasticSearch
 from infrastructure.integrations.geocoding import reverse_address, check_description_region
 from infrastructure.osint.service import get_or_build_osint_report, load_osint_report
 from infrastructure.osint.report_runtime import report_events
-from infrastructure.osint.source_photos import source_photos
+from infrastructure.osint.photos.source_gallery import source_photos
 from infrastructure.storage.source_gallery_cache import SourceGalleryCache
-from infrastructure.osint.wikimapia import gallery_source_links
+from infrastructure.osint.providers.wikimapia import gallery_source_links
 from infrastructure.storage.external_images import ExternalImages
-from infrastructure.osint.urban3p_media import fetch_image
+from infrastructure.osint.providers.urban3p_media import fetch_image
 from infrastructure.integrations.telegram import send_route, prepare_route_share
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse

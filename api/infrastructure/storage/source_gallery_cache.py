@@ -9,7 +9,7 @@ import logging
 from threading import Lock
 from time import time
 
-from infrastructure.osint.osint_profile import build_place_profile
+from infrastructure.osint.sources.profile import build_place_profile
 
 
 class SourceGalleryCache:

@@ -1,6 +1,6 @@
 """Evidence-based, conservative OSINT assessment for UrbexFinder (v2).
 
-Drop-in replacement for ``infrastructure.osint.osint_assess``.
+Security and condition assessment from verified source evidence.
 
 Public API:
     assess_osint_items(items: list[dict]) -> dict

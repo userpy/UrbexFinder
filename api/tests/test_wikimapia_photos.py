@@ -1,8 +1,16 @@
+import infrastructure.osint.photos.filtering as _photos_filtering
+import infrastructure.osint.providers.generic as _providers_generic
+import infrastructure.osint.reports.cache as _reports_cache
+import infrastructure.osint.reports.repository as _reports_repository
+import infrastructure.osint.reports.verification as _reports_verification
+import infrastructure.osint.search.queries as _search_queries
+import infrastructure.osint.sources.evidence as _sources_evidence
+import infrastructure.osint.sources.links as _sources_links
 import pytest
 
-from infrastructure.osint import service as osint
-from infrastructure.osint import osint_description as description
-from infrastructure.osint.wikimapia import gallery_urls, photo_url
+
+
+from infrastructure.osint.providers.wikimapia import gallery_urls, photo_url
 
 
 def test_gallery_uses_only_photo_host_and_best_available_size():
@@ -21,8 +29,8 @@ def test_gallery_uses_only_photo_host_and_best_available_size():
 def test_gallery_source_opens_selected_object_on_map_without_changing_provenance():
     from copy import deepcopy
     from urllib.parse import parse_qs, urlparse
-    from infrastructure.osint.wikimapia import gallery_source_links
-    from infrastructure.osint.osint_identity import source_key
+    from infrastructure.osint.providers.wikimapia import gallery_source_links
+    from infrastructure.osint.sources.identity import source_key
     source = 'https://wikimapia.org/1912109/ru/'
     photo = {'source_url': source, 'image_url': 'https://photos.wikimapia.org/p/00/00/75/53/57_big.jpg',
              'query': source, 'page_identity': {
@@ -46,7 +54,7 @@ def test_gallery_source_opens_selected_object_on_map_without_changing_provenance
 
 
 def test_gallery_map_link_uses_only_same_object_metadata():
-    from infrastructure.osint.wikimapia import gallery_source_links
+    from infrastructure.osint.providers.wikimapia import gallery_source_links
     photo = {'source_url': 'https://wikimapia.org/123/ru/', 'page_identity': {
         'source_key': 'wikimapia.org:999', 'latitude': 56, 'longitude': 37, 'title': 'Wrong place',
     }}
@@ -59,9 +67,9 @@ def test_gallery_map_link_uses_only_same_object_metadata():
 
 
 def test_wikimapia_map_share_url_resolves_to_object_link():
-    from infrastructure.osint.osint_description import links_from_description
-    from infrastructure.osint.osint_identity import source_key
-    from infrastructure.osint.osint_identity import verify_report
+    from infrastructure.osint.sources.links import links_from_description
+    from infrastructure.osint.sources.identity import source_key
+    from infrastructure.osint.sources.identity import verify_report
     shared = (
         'https://wikimapia.org/#lang=en&lat=55.738250&lon=37.968342&z=16&m=w'
         '&show=/13353625/ru&search=%D0%9E%D0%BB%D1%8C%D0%B3%D0%B8%D0%BD%D0%BE'
@@ -89,14 +97,14 @@ def test_wikimapia_map_share_url_resolves_to_object_link():
     ('/1802949/ru/', '/1802949/ru'),
 ])
 def test_map_photo_share_resolves_to_same_object(shown, expected):
-    from infrastructure.osint.osint_identity import source_key
-    from infrastructure.osint.wikimapia import object_url
+    from infrastructure.osint.sources.identity import source_key
+    from infrastructure.osint.providers.wikimapia import object_url
     shared = 'https://wikimapia.org/#lang=en&lat=56.144976&lon=37.407417&show=' + shown
     url = 'https://wikimapia.org' + expected
     assert object_url(shared) == url
     assert source_key(shared) == source_key(url) == 'wikimapia.org:1802949'
-    assert description.links_from_description(shared)[0]['url'] == url
-    assert description.links_from_description(shared)[0]['category'] == 'wikimapia'
+    assert _sources_links.links_from_description(shared)[0]['url'] == url
+    assert _sources_links.links_from_description(shared)[0]['category'] == 'wikimapia'
 
 
 @pytest.mark.parametrize('url', [
@@ -107,13 +115,13 @@ def test_map_photo_share_resolves_to_same_object(shown, expected):
     'https://wikimapia.org/#show=/1802949/photo/not-a-photo-id',
 ])
 def test_invalid_map_photo_shares_are_not_object_links(url):
-    from infrastructure.osint.wikimapia import object_url
+    from infrastructure.osint.providers.wikimapia import object_url
     assert object_url(url) is None
 
 
 def test_fetch_map_photo_share_requests_object_page(monkeypatch):
     import httpx
-    from infrastructure.osint.wikimapia import fetch_html
+    from infrastructure.osint.providers.wikimapia import fetch_html
     shared = ('https://wikimapia.org/#lang=en&lat=56.144976&lon=37.407417'
               '&show=/1802949/Former-Starting-Positions-S-25-SA-1-Guild-/photo/1087688')
     html = '<title>Former Starting Positions</title>' + ' ' * 500
@@ -131,12 +139,12 @@ def test_fetch_map_photo_share_requests_object_page(monkeypatch):
 
 
 def test_map_viewport_does_not_override_distant_object_coordinates():
-    from infrastructure.osint.osint_identity import source_key, verify_report
+    from infrastructure.osint.sources.identity import source_key, verify_report
     shared = ('https://wikimapia.org/#lat=56.145&lon=37.4074'
               '&show=/1802949/Former-Starting-Positions-S-25-SA-1-Guild-/photo/1087688')
     place = {'name': 'Полузаброшенный узел связи у РТЦ С-25',
              'description': shared, 'latitude': 56.145, 'longitude': 37.4074}
-    link = description.links_from_description(shared)[0]
+    link = _sources_links.links_from_description(shared)[0]
     identity = {'source_key': source_key(link['url']),
                 'title': 'Former Starting Positions S-25 "SA-1 Guild"',
                 'latitude': 56.165555, 'longitude': 37.3962831}
@@ -151,10 +159,10 @@ def test_map_viewport_does_not_override_distant_object_coordinates():
 
 def test_object_gallery_has_wikimapia_source(monkeypatch):
     page = 'https://wikimapia.org/123/ru/test'
-    monkeypatch.setattr(description, '_fetch_generic_html', lambda _: '''
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', lambda _: '''
         <title>Полигон Астрофизика</title>
         <img src="//photos.wikimapia.org/p/00/08/50/63/08_1280.jpg">''')
-    photos = description.generic_page_photos_for_links([{'url': page}])
+    photos = _providers_generic.generic_page_photos_for_links([{'url': page}])
     assert len(photos) == 1
     assert photos[0]['engine'] == 'wikimapia'
     assert photos[0]['source_url'] == page
@@ -169,22 +177,22 @@ def test_astrofizika_cached_report_recovers_direct_photos_and_rejects_headquarte
              'source_url': 'https://example.org/headquarters',
              'image_url': 'https://example.org/photo.jpg', 'engine': 'web'}
     correct = dict(wrong, title='Бывший полигон НПО Астрофизика в Грибаново')
-    assert osint._filter_photos([wrong, correct], place) == [correct]
-    report = osint._refilter_report({'photos': [wrong]}, place)
+    assert _photos_filtering._filter_photos([wrong, correct], place) == [correct]
+    report = _reports_verification._refilter_report({'photos': [wrong]}, place)
     assert report['photos_total'] == 1
     assert report['photos'][0]['image_url'] == url.replace('http:', 'https:')
-    assert osint._refilter_report(report, place)['photos'] == report['photos']
+    assert _reports_verification._refilter_report(report, place)['photos'] == report['photos']
 
 
 def test_direct_photo_is_not_fetched_as_html(monkeypatch):
-    monkeypatch.setattr(description, '_fetch_generic_html',
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html',
                         lambda _: (_ for _ in ()).throw(AssertionError('Image fetched as HTML')))
-    assert description.generic_page_photos_for_links([
+    assert _providers_generic.generic_page_photos_for_links([
         {'url': 'https://photos.wikimapia.org/p/00/08/50/63/08_1280.jpg'}]) == []
 
 
 def test_wikimapia_query_is_not_truncated():
-    query = osint._queries_for({'name': 'Очень длинное название ' * 20})[0]
+    query = _search_queries._queries_for({'name': 'Очень длинное название ' * 20})[0]
     assert 'site:wikimapia.org' in query
     assert query.endswith(')')
 
@@ -195,38 +203,38 @@ def test_wikimapia_gallery_has_independent_page_budget(monkeypatch):
     def fetch(url):
         fetched.append(url)
         return '<img src="https://photos.wikimapia.org/p/00/08/50/63/08_1280.jpg">'
-    monkeypatch.setattr(description, '_fetch_generic_html', fetch)
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', fetch)
     links = [{'url': f'https://example.org/{i}'} for i in range(10)] + [{'url': page}]
-    photos = description.wikimapia_photos_for_links(links)
+    photos = _providers_generic.wikimapia_photos_for_links(links)
     assert fetched == [page]
     assert len(photos) == 1
-    assert description.links_from_description(page)[0]['category'] == 'wikimapia'
+    assert _sources_links.links_from_description(page)[0]['category'] == 'wikimapia'
 
 
 def test_saved_wikimapia_gallery_retries_with_cooldown(monkeypatch):
     page = 'https://wikimapia.org/123/ru/test'
     place = {'id': 1, 'name': 'Полигон', 'description': page}
     stored = {'items': [], 'photos': []}
-    monkeypatch.setattr(osint, 'load_osint_report', lambda *args: stored.copy())
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: stored.copy())
     def save(engine, place_id, report):
         stored.update(report)
         return report
-    monkeypatch.setattr(osint, 'save_osint_report', save)
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', save)
     calls = []
-    monkeypatch.setattr(osint, 'wikimapia_photos_for_links', lambda *args: calls.append(1) or [])
-    osint.get_or_build_osint_report(None, '', '', place)
-    osint.get_or_build_osint_report(None, '', '', place)
+    monkeypatch.setattr(_providers_generic, 'wikimapia_photos_for_links', lambda *args: calls.append(1) or [])
+    _reports_cache.get_or_build_osint_report(None, '', '', place)
+    _reports_cache.get_or_build_osint_report(None, '', '', place)
     assert calls == [1]
     stored['wikimapia_checked_at'] = 0
     photo = {'engine': 'wikimapia', 'source_url': page, 'title': 'Фото объекта',
              'image_url': 'https://photos.wikimapia.org/p/00/08/50/63/08_1280.jpg'}
-    monkeypatch.setattr(osint, 'wikimapia_photos_for_links', lambda *args: [photo])
-    assert osint.get_or_build_osint_report(None, '', '', place)['photos'] == [photo]
+    monkeypatch.setattr(_providers_generic, 'wikimapia_photos_for_links', lambda *args: [photo])
+    assert _reports_cache.get_or_build_osint_report(None, '', '', place)['photos'] == [photo]
 
 
 def test_session_refresh_loads_object_without_running_javascript(monkeypatch):
     import httpx
-    from infrastructure.osint.wikimapia import fetch_html
+    from infrastructure.osint.providers.wikimapia import fetch_html
     calls = []
     html = '<title>РЛС Дунай</title>' + ' ' * 500
     def respond(request):
@@ -256,7 +264,7 @@ def test_session_refresh_loads_object_without_running_javascript(monkeypatch):
 
 def test_session_refresh_follows_canonical_redirect_to_same_object(monkeypatch):
     import httpx
-    from infrastructure.osint.wikimapia import fetch_html
+    from infrastructure.osint.providers.wikimapia import fetch_html
     calls = []
     html = '<title>Административное здание (Балашиха)</title>' + ' ' * 500
 
@@ -290,7 +298,7 @@ def test_session_refresh_follows_canonical_redirect_to_same_object(monkeypatch):
 
 def test_session_refresh_handles_challenge_after_canonical_redirect(monkeypatch):
     import httpx
-    from infrastructure.osint.wikimapia import fetch_html
+    from infrastructure.osint.providers.wikimapia import fetch_html
     calls = []
     html = '<title>Детская база отдыха Гагарина</title>' + ' ' * 500
 
@@ -325,7 +333,7 @@ def test_session_refresh_handles_challenge_after_canonical_redirect(monkeypatch)
 
 
 def test_object_meta_coordinates_confirm_dunay_and_ignore_map_and_neighbours():
-    from infrastructure.osint.osint_identity import extract_page_identity, verify_source
+    from infrastructure.osint.sources.identity import extract_page_identity, verify_source
     url = 'https://wikimapia.org/3787319/ru/'
     html = '''<h1>Территория бывшей РЛС ПРО Дунай-3М</h1>
     <meta property="og:url" content="http://wikimapia.org/3787319/ru/test">
@@ -343,7 +351,7 @@ def test_object_meta_coordinates_confirm_dunay_and_ignore_map_and_neighbours():
 
 def test_session_fetch_does_not_follow_redirect_to_other_hosts_or_objects(monkeypatch):
     import httpx
-    from infrastructure.osint.wikimapia import fetch_html
+    from infrastructure.osint.providers.wikimapia import fetch_html
     original = httpx.Client
     for target in ['http://127.0.0.1/private', 'https://wikimapia.org/999', 'https://wikimapia.org.evil.test/3787319']:
         calls = []
@@ -366,15 +374,15 @@ def test_cached_unconfirmed_wikimapia_recovers_identity_then_gallery(monkeypatch
              'latitude': 55.4806, 'longitude': 36.6485}
     candidate = {'url': url, 'title': 'РЛС Дунай-3М'}
     stored = {'items': [], 'photos': [], 'source_candidates': [candidate]}
-    monkeypatch.setattr(osint, 'load_osint_report', lambda *a: stored)
-    monkeypatch.setattr(osint, 'save_osint_report', lambda engine, id, report: report)
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *a: stored)
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, id, report: report)
     identity = {'source_key': 'wikimapia.org:3787319', 'title': 'РЛС Дунай-3М',
                 'latitude': 55.4800267, 'longitude': 36.6482017}
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda *a: [dict(candidate, page_identity=identity)])
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda *a: [dict(candidate, page_identity=identity)])
     photo = {'engine': 'wikimapia', 'source_url': url, 'query': url,
              'page_identity': identity, 'image_url': 'https://photos.wikimapia.org/p/00/08/50/63/08_1280.jpg'}
-    monkeypatch.setattr(osint, 'wikimapia_photos_for_links', lambda *a: [photo])
-    report = osint.get_or_build_osint_report(None, '', '', place)
+    monkeypatch.setattr(_providers_generic, 'wikimapia_photos_for_links', lambda *a: [photo])
+    report = _reports_cache.get_or_build_osint_report(None, '', '', place)
     assert report['photos'] == [photo]
     assert report['items'][0]['url'] == url
     assert report['wikimapia_identity_checked_at'] > 0
@@ -400,20 +408,20 @@ def test_cached_exact_title_wikimapia_is_rechecked_when_coordinates_are_missing(
     }
     enrich_calls = []
     gallery_calls = []
-    monkeypatch.setattr(osint, 'load_osint_report', lambda *args: stored)
-    monkeypatch.setattr(osint, 'save_osint_report', lambda engine, id, report: report)
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: stored)
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, id, report: report)
     monkeypatch.setattr(
-        osint, 'enrich_candidates',
+        _sources_evidence, 'enrich_candidates',
         lambda place, rows, refs: enrich_calls.extend(rows) or [
             dict(candidate, page_identity=identity),
         ],
     )
     monkeypatch.setattr(
-        osint, 'wikimapia_photos_for_links',
+        _providers_generic, 'wikimapia_photos_for_links',
         lambda *args: gallery_calls.append(args) or [],
     )
 
-    report = osint.get_or_build_osint_report(None, '', '', place)
+    report = _reports_cache.get_or_build_osint_report(None, '', '', place)
 
     assert enrich_calls == [candidate]
     assert report['items'] == []
@@ -430,17 +438,17 @@ def test_gallery_prefers_full_size_big_links_over_75_pixel_thumbnails():
 def test_gallery_preserves_actual_thumbnail_for_each_original(monkeypatch):
     original = 'https://photos.wikimapia.org/p/00/00/75/53/57_big.jpg'
     thumbnail = original.replace('_big', '_75')
-    monkeypatch.setattr(description, '_fetch_generic_html', lambda _: f'''
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', lambda _: f'''
         <a href="{original}"><img src="{thumbnail}"></a>
         <img src="https://photos.wikimapia.org/p/00/00/75/53/60_75.jpg">''')
-    photos = description.wikimapia_photos_for_links([{'url': 'https://wikimapia.org/123/ru/'}])
+    photos = _providers_generic.wikimapia_photos_for_links([{'url': 'https://wikimapia.org/123/ru/'}])
     assert photos[0]['image_url'] == original
     assert photos[0]['thumbnail_url'] == thumbnail
     assert photos[1]['image_url'] == photos[1]['thumbnail_url']
 
 
 def test_broken_translation_recovers_same_objects_english_metadata(monkeypatch):
-    from infrastructure.osint import wikimapia
+    import infrastructure.osint.providers.wikimapia as wikimapia
     broken = '<title></title>Информация недоступна (ошибка RK n.22)'
     english = '<h1>Former camp</h1><meta property="place:location:latitude" content="55.6">'
     calls = []
@@ -451,7 +459,7 @@ def test_broken_translation_recovers_same_objects_english_metadata(monkeypatch):
 
 
 def test_translation_failure_preserves_original_gallery_and_does_not_loop(monkeypatch):
-    from infrastructure.osint import wikimapia
+    import infrastructure.osint.providers.wikimapia as wikimapia
     broken = 'Информация недоступна (ошибка RK n.22)'
     calls = []
     monkeypatch.setattr(wikimapia, '_fetch_html', lambda url: calls.append(url) or broken)
@@ -461,7 +469,7 @@ def test_translation_failure_preserves_original_gallery_and_does_not_loop(monkey
 
 def test_wikimapia_gallery_does_not_truncate_at_generic_six_photo_limit(monkeypatch):
     images = [f'https://photos.wikimapia.org/p/00/01/08/76/{n:02}_big.jpg' for n in range(7)]
-    monkeypatch.setattr(description, '_fetch_generic_html',
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html',
                         lambda _: ''.join(f'<img src="{url}">' for url in images))
-    photos = description.wikimapia_photos_for_links([{'url': 'https://wikimapia.org/123/ru/'}])
+    photos = _providers_generic.wikimapia_photos_for_links([{'url': 'https://wikimapia.org/123/ru/'}])
     assert [photo['image_url'] for photo in photos] == images

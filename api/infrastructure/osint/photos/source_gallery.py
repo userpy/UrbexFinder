@@ -6,17 +6,15 @@ from urllib.parse import urlparse
 import re
 
 from domain.rules import DomainError
-from .osint_identity import verify_report, source_key, diverse_photos
-from .wikimapia_discovery import discover_photos
-from .wikimapia import direct_photos
-from .instagram import instagram_photos_for_links
-from .osint_description import (
-    links_from_description,
-    generic_page_photos_for_links,
-    urban3p_photos_for_links,
-    vk_photos_for_links,
-    wikimapia_photos_for_links,
-)
+from infrastructure.osint.sources.identity import verify_report, source_key, diverse_photos
+from infrastructure.osint.providers.wikimapia_discovery import discover_photos
+from infrastructure.osint.providers.wikimapia import direct_photos
+from infrastructure.osint.providers.instagram import instagram_photos_for_links
+from infrastructure.osint.sources.links import links_from_description
+from infrastructure.osint.providers.generic import generic_page_photos_for_links
+from infrastructure.osint.providers.urban3p import urban3p_photos_for_links
+from infrastructure.osint.providers.vk import vk_photos_for_links
+from infrastructure.osint.providers.generic import wikimapia_photos_for_links
 
 _cache = OrderedDict()
 _lock = Lock()

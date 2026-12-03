@@ -6,14 +6,12 @@ from time import monotonic
 import re
 
 from domain.rules import DomainError
-from .service import _search
-from .osint_profile import build_place_profile, search_text
-from .osint_description import wikimapia_photos_for_links
-from .osint_identity import (
-    coordinates, distance, kinds, name_cues, source_key, verify_report, verify_source, normalized,
-)
-from .wikimapia import object_url
-from .wikimapia_map import nearby_places
+from infrastructure.osint.search.client import _search
+from infrastructure.osint.sources.profile import build_place_profile, search_text
+from infrastructure.osint.providers.generic import wikimapia_photos_for_links
+from infrastructure.osint.sources.identity import coordinates, distance, kinds, name_cues, source_key, verify_report, verify_source, normalized
+from infrastructure.osint.providers.wikimapia import object_url
+from infrastructure.osint.providers.wikimapia_map import nearby_places
 
 _cache = OrderedDict()
 _lock = Lock()

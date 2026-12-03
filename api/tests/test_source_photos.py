@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from types import SimpleNamespace
 
 from domain.rules import DomainError
-from infrastructure.osint import source_photos as sources
+import infrastructure.osint.photos.source_gallery as sources
 from presentation.http import router, context
 
 

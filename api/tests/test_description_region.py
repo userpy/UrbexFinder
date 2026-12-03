@@ -1,7 +1,7 @@
 import pytest
 from domain.rules import DomainError
 from infrastructure.integrations.geocoding import check_description_region
-from infrastructure.osint.osint_identity import verify_source
+from infrastructure.osint.sources.identity import verify_source
 
 
 @pytest.mark.parametrize('description,region,status', [

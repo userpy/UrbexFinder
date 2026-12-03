@@ -1,10 +1,12 @@
 import hmac
 import json
 import time
+import pytest
 from hashlib import sha256
 from urllib.parse import urlparse, parse_qs, urlencode
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from bootstrap.config import Settings
 
 
 BOT_TOKEN = '123456:test-mini-app-token'
@@ -74,7 +76,9 @@ def test_blocked_telegram_user(client, app):
     assert client.post('/api/auth/telegram/complete').status_code == 403
 
 
-def test_mini_app_login_verifies_data_and_reuses_telegram_account(client, app):
+@pytest.mark.parametrize('configured_origin', ['http://localhost:3100', 'http://localhost:3100/'])
+def test_mini_app_login_verifies_data_and_reuses_telegram_account(client, app, configured_origin):
+    app.state.config = Settings(**(app.state.config.model_dump() | {'origin': configured_origin}))
     app.state.config.telegram_bot_token = BOT_TOKEN
     init_data = mini_app_data()
     response = client.post('/api/auth/telegram/mini-app', json={'init_data': init_data})
@@ -103,3 +107,15 @@ def test_mini_app_rejects_bad_signature_and_expired_init_data(client, app):
     assert client.post('/api/auth/telegram/mini-app', json={'init_data': invalid}).status_code == 401
     expired = mini_app_data(auth_date=int(time.time()) - 301)
     assert client.post('/api/auth/telegram/mini-app', json={'init_data': expired}).status_code == 401
+
+
+@pytest.mark.parametrize('origin', [None, 'null', 'https://evil.example', 'http://localhost:3100.evil.example'])
+def test_mini_app_rejects_untrusted_origin_even_with_valid_signature(client, app, origin):
+    app.state.config.telegram_bot_token = BOT_TOKEN
+    client.headers.pop('Origin')
+    headers = {'Origin': origin} if origin is not None else {}
+    response = client.post('/api/auth/telegram/mini-app', headers=headers,
+                           json={'init_data': mini_app_data()})
+    assert response.status_code == 403
+    assert response.json()['detail'] == 'Недопустимый источник запроса'
+    assert client.get('/api/auth/me').json()['user'] is None

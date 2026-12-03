@@ -2,7 +2,7 @@
 import logging
 
 import httpx
-from infrastructure.osint.osint_profile import build_place_profile
+from infrastructure.osint.sources.profile import build_place_profile
 
 _log = logging.getLogger(__name__)
 _MAX_CANDIDATES = 32

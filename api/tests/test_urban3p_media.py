@@ -1,15 +1,17 @@
+import infrastructure.osint.providers.urban3p as _providers_urban3p
+import infrastructure.osint.providers.urls as _providers_urls
 import httpx
 import pytest
 from domain.rules import DomainError
-from infrastructure.osint import urban3p_media as media
-from infrastructure.osint import osint_description as description
+import infrastructure.osint.providers.urban3p_media as media
+
 
 
 def test_com_gallery_uses_specialized_parser():
     url = 'https://urban3p.com/object17147/gallery'
-    assert description._is_urban3p_url(url)
-    assert description._urban3p_object_id(url) == '17147'
-    assert description._extract_urban3p_image_urls(
+    assert _providers_urls._is_urban3p_url(url)
+    assert _providers_urls._urban3p_object_id(url) == '17147'
+    assert _providers_urban3p._extract_urban3p_image_urls(
         '<img src="https://img04.urban3p.ru/up/o/17147/gallery/384551_p.jpg">', '17147'
     ) == ['https://img04.urban3p.ru/up/o/17147/gallery/384551.jpg']
 
@@ -67,8 +69,8 @@ def test_gallery_page_uses_com_mirror_when_ru_fails(monkeypatch):
     def fetch(url):
         calls.append(url)
         return html if url == 'https://urban3p.com/object7957' else ''
-    monkeypatch.setattr(description, '_fetch_urban3p_html_impersonated', fetch)
-    assert description._fetch_urban3p_html('https://urban3p.ru/object7957') == html
+    monkeypatch.setattr(_providers_urban3p, '_fetch_urban3p_html_impersonated', fetch)
+    assert _providers_urban3p._fetch_urban3p_html('https://urban3p.ru/object7957') == html
     assert calls == ['https://urban3p.ru/object7957', 'https://urban3p.com/object7957']
 
 
@@ -79,6 +81,6 @@ def test_gallery_connection_failures_have_bounded_attempts(monkeypatch):
         calls.append(kwargs)
         raise OSError('TLS unavailable')
     monkeypatch.setattr(requests, 'get', fail)
-    assert description._fetch_urban3p_html_impersonated('https://urban3p.ru/object7957') == ''
+    assert _providers_urban3p._fetch_urban3p_html_impersonated('https://urban3p.ru/object7957') == ''
     assert len(calls) == 2
     assert all(call['timeout'] == 3 for call in calls)

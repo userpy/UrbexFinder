@@ -6,7 +6,7 @@ from statistics import median
 from time import perf_counter
 
 from domain.rules import DomainError
-from .osint_identity import source_key
+from infrastructure.osint.sources.identity import source_key
 
 
 def load_cases(path):

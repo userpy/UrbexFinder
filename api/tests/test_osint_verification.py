@@ -1,14 +1,18 @@
+import infrastructure.osint.photos.collection as _photos_collection
+import infrastructure.osint.providers.urban3p as _providers_urban3p
+import infrastructure.osint.providers.vk as _providers_vk
+import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.reports.assessment as _reports_assessment
+import infrastructure.osint.reports.cache as _reports_cache
+import infrastructure.osint.reports.repository as _reports_repository
+import infrastructure.osint.reports.verification as _reports_verification
+import infrastructure.osint.search.client as _search_client
+import infrastructure.osint.sources.evidence as _sources_evidence
 import json
 import pytest
-from infrastructure.osint.osint_identity import (
-    VERSION,
-    extract_page_identity,
-    source_key,
-    verify_report,
-    verify_source,
-)
-from infrastructure.osint import service as osint
-from infrastructure.osint import osint_evidence
+from infrastructure.osint.sources.identity import VERSION, extract_page_identity, source_key, verify_report, verify_source
+
+import infrastructure.osint.sources.evidence as osint_evidence
 
 SOURCE = 'http://wikimapia.org/38437817/ru/Убежище'
 PLACE = {'id': 1, 'name': 'Убежище гражданской обороны (ru)',
@@ -152,14 +156,14 @@ def test_gallery_provenance_and_cache_are_rechecked():
                    query=SOURCE, engine='wikimapia')
     searched = dict(gallery, image_url='https://example.org/search.jpg', engine='bing', query='убежище москва')
     wrong = item('Убежище, Москва, 1-я Дубровская ул., 6')
-    report = osint._refilter_report({'items': [reference, wrong], 'photos': [gallery, searched], 'assessment': {}}, PLACE)
+    report = _reports_verification._refilter_report({'items': [reference, wrong], 'photos': [gallery, searched], 'assessment': {}}, PLACE)
     assert len(report['items']) == 1
     assert report['photos'] == [gallery]
-    assert report['assessment'] == osint.assess_osint_items(report['items'])
+    assert report['assessment'] == _reports_assessment.assess_osint_items(report['items'])
     assert any(row['status'] != 'accepted' for row in report['verification']['sources'])
-    assert osint._refilter_report(json.loads(json.dumps(report)), PLACE) == report
+    assert _reports_verification._refilter_report(json.loads(json.dumps(report)), PLACE) == report
     changed = dict(PLACE, description='')
-    revised = osint._refilter_report(report, changed)
+    revised = _reports_verification._refilter_report(report, changed)
     assert revised['photos'] == []
     assert revised['items'] == []
 
@@ -220,7 +224,7 @@ def test_numbered_radio_center_sources_appear_in_confirmed_report():
                      url='https://example.org/radio-center-9-electrougli'),
                  latitude=55.70, longitude=38.20),
     ]
-    report = osint._refilter_report({'items': candidates, 'photos': []}, place)
+    report = _reports_verification._refilter_report({'items': candidates, 'photos': []}, place)
     assert report['items'] == candidates
     assert all(row['status'] == 'accepted' for row in report['verification']['sources'])
 
@@ -266,34 +270,34 @@ def test_region_and_city_conflicts_override_same_street_and_house():
 
 def test_direct_link_remains_photo_not_promoted_source():
     url = 'https://photos.wikimapia.org/p/00/08/50/63/08_1280.jpg'
-    report = osint._refilter_report({'items': [], 'photos': []}, dict(PLACE, description=url))
+    report = _reports_verification._refilter_report({'items': [], 'photos': []}, dict(PLACE, description=url))
     assert report['items'] == []
     assert [p['image_url'] for p in report['photos']] == [url]
 
 
 def test_new_report_and_cached_report_share_the_gate(monkeypatch):
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    fresh = osint.build_osint_report('', '', PLACE)
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    fresh = _reports_assembly.build_osint_report('', '', PLACE)
     assert fresh['verification']['version'] == VERSION
-    cached = osint._refilter_report(fresh, PLACE)
+    cached = _reports_verification._refilter_report(fresh, PLACE)
     assert cached['items'] == fresh['items']
     assert cached['verification'] == fresh['verification']
 
 
 def test_search_results_are_audited_and_unverified_pages_are_not_scraped(monkeypatch):
     wrong = item('Убежище, Москва, Дубровская улица', score=1, query='убежище')
-    monkeypatch.setattr(osint, '_search_soft', lambda *args: (wrong,) if args[-1] == 'general' else ())
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_search_client, '_search_soft', lambda *args: (wrong,) if args[-1] == 'general' else ())
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
     fetched = []
     def gallery(links, *args, **kwargs):
         fetched.extend(link['url'] for link in links)
         return []
-    monkeypatch.setattr(osint, 'site_photos_for_links', gallery)
-    monkeypatch.setattr(osint, 'urban3p_photos_for_links', gallery)
-    fresh = osint.build_osint_report('https://search.example', '', PLACE)
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', gallery)
+    monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', gallery)
+    fresh = _reports_assembly.build_osint_report('https://search.example', '', PLACE)
     assert wrong['url'] not in fetched
     assert len(fresh['items']) == 1
     assert any(row['candidate']['url'] == wrong['url'] and row['status'] != 'accepted'
@@ -301,7 +305,7 @@ def test_search_results_are_audited_and_unverified_pages_are_not_scraped(monkeyp
 
 
 def test_enrichment_does_not_fetch_unknown_hosts_and_failures_are_soft(monkeypatch):
-    from infrastructure.osint import osint_evidence as evidence
+    import infrastructure.osint.sources.evidence as evidence
     monkeypatch.setattr(evidence.httpx, 'Client', lambda **kwargs: (_ for _ in ()).throw(AssertionError('No request expected')))
     for url in ['http://127.0.0.1/private', 'https://wikimapia.org.evil.example/1',
                 'https://wikimapia.org:9000/1', 'https://user:pass@wikimapia.org/1']:
@@ -311,7 +315,7 @@ def test_enrichment_does_not_fetch_unknown_hosts_and_failures_are_soft(monkeypat
 
 
 def test_article_gallery_excludes_sidebar_ads_and_comments():
-    from infrastructure.osint.osint_description import _extract_generic_image_urls
+    from infrastructure.osint.providers.generic import _extract_generic_image_urls
     url = 'https://example.org/manor'
     html = '''<img src="/header.jpg"><article><img src="/manor.jpg">
     <aside><img src="/nearby.jpg"></aside><div class="related"><img src="/other.jpg"></div>
@@ -354,7 +358,7 @@ def test_compound_camp_name_accepts_matching_map_gallery(name):
 
 
 def test_camp_real_map_offset_and_structured_district_address():
-    from infrastructure.osint.osint_identity import locality_cues
+    from infrastructure.osint.sources.identity import locality_cues
     place = dict(name='Пионерлагерь «Голубой Факел»', latitude=55.323611,
                  longitude=37.778627, full_address='Красное, городской округ Домодедово, Московская область')
     url = 'https://yandex.com/maps/org/pionerskiy_lager_goluboy_fakel/170329852852/'
@@ -502,18 +506,18 @@ def test_openly_licensed_wikipedia_photo_is_added_from_search_result(monkeypatch
         'score': 0,
     }
     monkeypatch.setattr(
-        osint, '_search_soft',
+        _search_client, '_search_soft',
         lambda _url, _origin, _query, category: (candidate,) if category == 'general' else (),
     )
-    monkeypatch.setattr(osint, 'enrich_candidates',
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates',
                         lambda _place, rows, _refs, **kwargs: [dict(row, page_identity=identity) for row in rows])
-    monkeypatch.setattr(osint, 'description_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'urban3p_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'site_photos_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(osint, 'wikipedia_photos_for_sources', lambda *args, **kwargs: [photo])
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_sources_evidence, 'wikipedia_photos_for_sources', lambda *args, **kwargs: [photo])
 
-    report = osint.build_osint_report('https://search.example', '', place)
+    report = _reports_assembly.build_osint_report('https://search.example', '', place)
     assert report['items'][0]['url'] == url
     assert report['photos'] == [photo]
     assert report['verification']['photos'][0]['status'] == 'accepted'
@@ -524,16 +528,16 @@ def test_cached_report_recovers_linked_urban_gallery(monkeypatch):
     photo = {'engine': 'urban3p', 'source_url': 'https://urban3p.ru/object42',
              'query': 'https://urban3p.ru/object42',
              'image_url': 'https://img01.urban3p.ru/up/o/42/gallery/123.jpg'}
-    monkeypatch.setattr(osint, 'load_osint_report', lambda *args: {'items': [], 'photos': []})
-    monkeypatch.setattr(osint, 'urban3p_photos_for_links', lambda *args: [photo])
-    monkeypatch.setattr(osint, 'save_osint_report', lambda engine, id, report: report)
-    result = osint.get_or_build_osint_report(None, '', '', place)
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: {'items': [], 'photos': []})
+    monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', lambda *args: [photo])
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, id, report: report)
+    result = _reports_cache.get_or_build_osint_report(None, '', '', place)
     assert result['photos'] == [photo]
     assert result['urban3p_photos_checked_at'] > 0
 
 
 def test_source_photos_loads_vk_urban3p_and_wikimapia_links(monkeypatch):
-    from infrastructure.osint import source_photos as galleries
+    import infrastructure.osint.photos.source_gallery as galleries
 
     links = (
         'https://vk.com/album-97053640_272983075',
@@ -573,7 +577,7 @@ def test_source_photos_loads_vk_urban3p_and_wikimapia_links(monkeypatch):
 
 
 def test_incomplete_source_photo_cache_retries_missing_gallery(monkeypatch):
-    from infrastructure.osint import source_photos as galleries
+    import infrastructure.osint.photos.source_gallery as galleries
     monkeypatch.setattr(galleries, 'discover_photos', lambda *a: [])
 
     links = (

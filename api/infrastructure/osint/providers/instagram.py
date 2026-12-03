@@ -77,7 +77,7 @@ def _media_nodes(value, code, depth=0):
 
 
 def parse_photos(html, url, limit=12):
-    from .osint_identity import source_key
+    from infrastructure.osint.sources.identity import source_key
 
     source = post_url(url)
     if not source or limit <= 0:

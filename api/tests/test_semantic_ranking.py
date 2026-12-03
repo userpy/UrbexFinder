@@ -1,9 +1,9 @@
 import httpx
 from concurrent.futures import Future
 
-from infrastructure.osint import osint_evidence
+import infrastructure.osint.sources.evidence as osint_evidence
 from infrastructure.search.semantic_ranking import rank_candidates
-from infrastructure.osint.osint_identity import verify_source
+from infrastructure.osint.sources.identity import verify_source
 
 
 class _Response:

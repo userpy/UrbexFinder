@@ -1,3 +1,9 @@
+import infrastructure.osint.photos.collection as _photos_collection
+import infrastructure.osint.providers.vk as _providers_vk
+import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.reports.cache as _reports_cache
+import infrastructure.osint.reports.repository as _reports_repository
+import infrastructure.osint.search.client as _search_client
 from copy import deepcopy
 from threading import Event
 from time import monotonic
@@ -8,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from domain.rules import DomainError
-from infrastructure.osint import service
+
 from infrastructure.osint.report_runtime import ReportRuntime, report_events
 from presentation.http import router, context
 
@@ -94,11 +100,11 @@ def test_error_event_preserves_previously_published_report():
 
 def test_sources_are_published_before_description_photos(monkeypatch):
     stages = []
-    monkeypatch.setattr(service, 'vk_sources_for_links', lambda *args, **kwargs: [])
-    monkeypatch.setattr(service, 'description_photos_for_links',
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links',
                         lambda *args, **kwargs: stages.append('gallery') or [])
     runtime = ReportRuntime(on_update=lambda event: stages.append(event['phase']))
-    report = service.build_osint_report('', '', {
+    report = _reports_assembly.build_osint_report('', '', {
         'id': 1, 'name': 'Завод Северный ветер', 'description': 'https://urban3p.ru/object1',
     }, runtime=runtime)
     assert stages == ['sources', 'gallery']
@@ -108,20 +114,20 @@ def test_sources_are_published_before_description_photos(monkeypatch):
 def test_refresh_publishes_saved_report_before_rebuilding_and_does_not_save_failure(monkeypatch):
     stored = {'items': [], 'photos': [], 'place_id': 1, 'cached': True}
     events = []
-    monkeypatch.setattr(service, 'load_osint_report', lambda *args: deepcopy(stored))
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: deepcopy(stored))
     def build(*args, **kwargs):
         assert events and events[0]['phase'] == 'cached'
         raise DomainError('offline', 502)
-    monkeypatch.setattr(service, 'build_osint_report', build)
-    monkeypatch.setattr(service, 'save_osint_report', lambda *args: pytest.fail('Failed refresh persisted'))
+    monkeypatch.setattr(_reports_assembly, 'build_osint_report', build)
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda *args: pytest.fail('Failed refresh persisted'))
     with pytest.raises(DomainError):
-        service.get_or_build_osint_report(None, 'https://search', '', {'id': 1},
+        _reports_cache.get_or_build_osint_report(None, 'https://search', '', {'id': 1},
                                           refresh=True, runtime=ReportRuntime(on_update=events.append))
 
 
 def test_partial_reports_have_shorter_cache_lifetime():
-    assert service._report_is_stale({'partial': True, 'search_completed_at': 100}, now=401)
-    assert not service._report_is_stale({'search_completed_at': 100}, now=401)
+    assert _reports_repository._report_is_stale({'partial': True, 'search_completed_at': 100}, now=401)
+    assert not _reports_repository._report_is_stale({'search_completed_at': 100}, now=401)
 
 
 def test_streaming_http_keeps_access_checks_and_json_compatibility():
@@ -150,7 +156,7 @@ def test_streaming_http_keeps_access_checks_and_json_compatibility():
 
 
 def test_no_search_requests_are_scheduled_after_deadline(monkeypatch):
-    monkeypatch.setattr(service._SEARCH_POOL, 'submit', lambda *args: pytest.fail('Expired search scheduled'))
-    general, images, diagnostics = service._search_many('', '', ['q'], ['image'], timeout=0)
+    monkeypatch.setattr(_search_client._SEARCH_POOL, 'submit', lambda *args: pytest.fail('Expired search scheduled'))
+    general, images, diagnostics = _search_client._search_many('', '', ['q'], ['image'], timeout=0)
     assert general == [()] and images == [()]
     assert diagnostics['successful'] == 0

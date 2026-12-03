@@ -3,7 +3,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field
 
-from .osint_identity import source_key
+from infrastructure.osint.sources.identity import source_key
 
 
 @dataclass

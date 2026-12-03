@@ -1,7 +1,7 @@
 """Read photographs belonging to one Yandex organization, not all page images."""
 from html.parser import HTMLParser
 import json
-from .osint_identity import source_key
+from infrastructure.osint.sources.identity import source_key
 
 
 class _StateParser(HTMLParser):

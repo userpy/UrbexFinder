@@ -1,12 +1,17 @@
+import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.reports.cache as _reports_cache
+import infrastructure.osint.reports.repository as _reports_repository
 import json
 
 import httpx
 import pytest
 
 from domain.rules import DomainError
-from infrastructure.osint import instagram, source_photos as sources, service
-from infrastructure.osint.osint_description import links_from_description, site_photos_for_links
-from infrastructure.osint.osint_identity import source_key, verify_report
+import infrastructure.osint.providers.instagram as instagram
+import infrastructure.osint.photos.source_gallery as sources
+from infrastructure.osint.sources.links import links_from_description
+from infrastructure.osint.photos.collection import site_photos_for_links
+from infrastructure.osint.sources.identity import source_key, verify_report
 from infrastructure.storage.external_images import supported
 
 URL = 'https://www.instagram.com/p/AbC_123/'
@@ -126,16 +131,16 @@ def test_linked_gallery_loads_caches_and_reuses_saved_photos(monkeypatch):
 
 def test_cached_report_recovers_new_instagram_photos(monkeypatch):
     monkeypatch.setattr(instagram, '_fetch_html', lambda _: post_html())
-    monkeypatch.setattr(service, 'load_osint_report', lambda *args: {'items': [], 'photos': []})
-    monkeypatch.setattr(service, 'save_osint_report', lambda engine, place_id, report: report)
-    report = service.get_or_build_osint_report(None, '', '', PLACE)
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: {'items': [], 'photos': []})
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, place_id, report: report)
+    report = _reports_cache.get_or_build_osint_report(None, '', '', PLACE)
     assert report['photos'][0]['engine'] == 'instagram'
     assert report['instagram_photos_checked_at'] > 0
 
 
 def test_new_report_loads_instagram_without_search_configuration(monkeypatch):
     monkeypatch.setattr(instagram, '_fetch_html', lambda _: post_html())
-    report = service.build_osint_report('', '', PLACE)
+    report = _reports_assembly.build_osint_report('', '', PLACE)
     assert report['photos'][0]['image_url'] == IMAGE
     assert report['items'][0]['url'] == URL
 

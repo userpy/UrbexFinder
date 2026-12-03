@@ -137,7 +137,7 @@ class ExternalImages:
             # Cache actual Wikimapia previews independently. A missing original
             # must neither hide the preview nor replace the stored original.
             if thumbnail != url and supported(thumbnail):
-                from infrastructure.osint.wikimapia import photo_url
+                from infrastructure.osint.providers.wikimapia import photo_url
                 full, small = photo_url(url), photo_url(thumbnail)
                 if (full and small and re.sub(r'_(?:\d+|big)(?=\.jpg$)', '', full)
                         == re.sub(r'_(?:\d+|big)(?=\.jpg$)', '', small)):

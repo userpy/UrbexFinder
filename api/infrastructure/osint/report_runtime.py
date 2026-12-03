@@ -7,8 +7,8 @@ import logging
 import time
 
 from domain.rules import DomainError
-from .osint_diagnostics import PipelineDiagnostics
-from .osint_identity import source_key
+from infrastructure.osint.reports.diagnostics import PipelineDiagnostics
+from infrastructure.osint.sources.identity import source_key
 
 REPORT_SECONDS = 26.0
 _STAGES = ThreadPoolExecutor(max_workers=8, thread_name_prefix='osint-stage')

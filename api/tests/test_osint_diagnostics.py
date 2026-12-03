@@ -1,10 +1,12 @@
+import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.reports.verification as _reports_verification
 from copy import deepcopy
 
 import httpx
 
-from infrastructure.osint import osint_evidence as evidence
-from infrastructure.osint import service
-from infrastructure.osint.osint_diagnostics import PipelineDiagnostics, with_verification_diagnostics
+import infrastructure.osint.sources.evidence as evidence
+
+from infrastructure.osint.reports.diagnostics import PipelineDiagnostics, with_verification_diagnostics
 from infrastructure.osint.report_runtime import ReportRuntime
 from test_osint_search_passes import search_backend, PLACE, hit
 
@@ -47,7 +49,7 @@ def test_verification_reasons_and_missing_audits_are_counted_without_mutation():
 
 def test_full_report_contains_retrieval_and_verification_diagnostics(search_backend):
     search_backend(lambda p: [hit(str(i)) for i in range(3)] if p['categories'] == 'general' else [])
-    report = service.build_osint_report('https://search.example', '', PLACE)
+    report = _reports_assembly.build_osint_report('https://search.example', '', PLACE)
     diagnostics = report['pipeline_diagnostics']
     assert diagnostics['retrieval']['text_hits'] == 6
     assert diagnostics['retrieval']['unique_sources'] == 3
@@ -58,7 +60,7 @@ def test_full_report_contains_retrieval_and_verification_diagnostics(search_back
 
 
 def test_legacy_reports_do_not_invent_retrieval_counts():
-    report = service._verify_report({'items': [hit('one')]}, PLACE)
+    report = _reports_verification._verify_report({'items': [hit('one')]}, PLACE)
     assert 'retrieval' not in report['pipeline_diagnostics']
     assert report['pipeline_diagnostics']['verification']['sources']['accepted'] == 1
 

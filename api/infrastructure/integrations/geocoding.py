@@ -36,7 +36,7 @@ def reverse_address(url, origin, latitude, longitude):
 def check_description_region(place, reverse):
     """Compare the described oblast with the region resolved from coordinates."""
     import re
-    from infrastructure.osint.osint_identity import normalized, coordinates
+    from infrastructure.osint.sources.identity import normalized, coordinates
 
     def regions(value):
         return set(re.findall(r"\b([а-я-]+?)(?:ая|ой|ую)\s+обл(?:асть|асти|астью|\.)(?=\W|$)", normalized(value)))

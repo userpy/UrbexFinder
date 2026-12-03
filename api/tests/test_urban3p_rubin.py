@@ -1,7 +1,8 @@
 """Regression for object27273: Urban3P's object markup and cached galleries."""
-from infrastructure.osint import osint_description as parser
-from infrastructure.osint.osint_identity import extract_page_identity
-from infrastructure.osint.service import _verify_report
+import infrastructure.osint.providers.urban3p as _providers_urban3p
+
+from infrastructure.osint.sources.identity import extract_page_identity
+from infrastructure.osint.reports.verification import _verify_report
 
 URL = 'https://urban3p.ru/object27273'
 PLACE = {'id': 755, 'name': 'Пионерский лагерь "Рубин"',
@@ -35,8 +36,8 @@ def test_urban3p_description_and_location_are_scoped_to_object():
 
 
 def test_rubin_gallery_supplies_primary_page_information_to_report(monkeypatch):
-    monkeypatch.setattr(parser, '_fetch_urban3p_html', lambda url: HTML)
-    photos = parser.urban3p_photos_for_links([{'url': URL}], 12)
+    monkeypatch.setattr(_providers_urban3p, '_fetch_urban3p_html', lambda url: HTML)
+    photos = _providers_urban3p.urban3p_photos_for_links([{'url': URL}], 12)
     assert len(photos) == 1
     assert photos[0]['image_url'].endswith('/27273/gallery/816312.jpg')
     report = _verify_report({'photos': photos}, PLACE)
@@ -46,8 +47,8 @@ def test_rubin_gallery_supplies_primary_page_information_to_report(monkeypatch):
 
 
 def test_primary_urban3p_location_still_rejects_another_region(monkeypatch):
-    monkeypatch.setattr(parser, '_fetch_urban3p_html', lambda url: HTML.replace('Московская', 'Тверская'))
-    photos = parser.urban3p_photos_for_links([{'url': URL}], 12)
+    monkeypatch.setattr(_providers_urban3p, '_fetch_urban3p_html', lambda url: HTML.replace('Московская', 'Тверская'))
+    photos = _providers_urban3p.urban3p_photos_for_links([{'url': URL}], 12)
     report = _verify_report({'photos': photos}, PLACE)
     assert report['photos'] == []
     assert report['confirmed_items'] == []

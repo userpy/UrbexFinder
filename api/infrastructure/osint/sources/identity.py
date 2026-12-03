@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v23. Drop-in replacement for infrastructure.osint.osint_identity.
+v23. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -18,11 +18,7 @@ from math import asin, cos, radians, sin, sqrt
 from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 import re
 
-from .osint_profile import (
-    PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues,
-    words_present, address_parts, locality_cues, settlement_cues, coordinates,
-    radio_center_numbers, institution_codes as _institution_codes,
-)
+from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
 
 VERSION = 23
 
@@ -41,7 +37,7 @@ def source_key(url) -> str:
         if p.scheme not in {"http", "https"} or not host or p.username or p.password:
             return ""
         path = unquote(p.path).rstrip("/")
-        from .instagram import post_url
+        from infrastructure.osint.providers.instagram import post_url
         if instagram := post_url(url):
             return f"instagram:{instagram.rstrip('/').split('/')[-1]}"
         if host in {"yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.uz"}:
@@ -50,7 +46,7 @@ def source_key(url) -> str:
         if host == "wikimapia.org":
             if m := re.match(r"^/(\d+)(?:/|$)", path):
                 return f"wikimapia.org:{m[1]}"
-            from .wikimapia import object_url
+            from infrastructure.osint.providers.wikimapia import object_url
             if target := object_url(str(url)):
                 return f"wikimapia.org:{urlparse(target).path.split('/')[1]}"
         if host in {"urban3p.ru", "urban3p.com"}:
@@ -211,7 +207,7 @@ def _source_type_is_compatible(place_types: set[str], source_types: set[str]) ->
 
 def _is_vk_group_url(url: str) -> bool:
     try:
-        from .osint_description import is_vk_group_url
+        from infrastructure.osint.providers.urls import is_vk_group_url
         return is_vk_group_url(url)
     except ImportError:
         return bool(re.search(r"/(?:club|public)\d+(?:$|[?#])", str(url)))
@@ -461,14 +457,14 @@ def _wikimapia_object_gallery_photo(photo: dict, parent: str) -> bool:
 
 
 def primary_gallery(html, url):
-    from .page_parser import parse_page
+    from infrastructure.osint.sources.parsing import parse_page
     _, scoped, images = parse_page(html, url, source_key)
     return scoped, images
 
 
 def extract_page_identity(html, url):
-    from .page_parser import parse_page
-    from .wikimapia import enrich_identity
+    from infrastructure.osint.sources.parsing import parse_page
+    from infrastructure.osint.providers.wikimapia import enrich_identity
     identity, _, _ = parse_page(html, url, source_key)
     return enrich_identity(identity, html, url)
 
@@ -596,7 +592,7 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
             )
             gallery = gallery or wikimapia_gallery or (parent in reference_keys and legacy_gallery)
             if photo.get("engine") == "instagram":
-                from .instagram import image_url as instagram_image_url
+                from infrastructure.osint.providers.instagram import image_url as instagram_image_url
                 gallery = (gallery and parent.startswith('instagram:')
                            and photo.get('gallery_scope') == 'primary'
                            and photo.get('gallery_source_key') == parent

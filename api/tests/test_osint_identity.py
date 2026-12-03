@@ -1,6 +1,10 @@
+import infrastructure.osint.photos.filtering as _photos_filtering
+import infrastructure.osint.reports.assessment as _reports_assessment
+import infrastructure.osint.reports.verification as _reports_verification
+import infrastructure.osint.sources.filtering as _sources_filtering
 import pytest
 from urllib.parse import quote
-from infrastructure.osint import service as osint
+
 
 
 @pytest.mark.parametrize('title', [
@@ -26,7 +30,7 @@ def test_generic_shelter_article_and_its_images_are_removed_from_cached_report(t
     }
     place['description'] = relevant['url']
     relevant.update(engine='web_page', query=relevant['url'], gallery_scope='primary')
-    report = osint._refilter_report({
+    report = _reports_verification._refilter_report({
         'items': [unrelated, relevant], 'photos': [unrelated, relevant],
     }, place)
     assert report['items'] == [relevant]
@@ -41,19 +45,19 @@ def test_generic_shelter_article_and_its_images_are_removed_from_cached_report(t
 def test_service_icons_are_not_object_photos(filename):
     photo = {'title': 'Убежище в Москве',
              'image_url': 'https://upload.wikimedia.org/wikipedia/commons/' + filename}
-    assert osint._filter_photos([photo], {'name': 'Убежище', 'region': 'Москва'}) == []
+    assert _photos_filtering._filter_photos([photo], {'name': 'Убежище', 'region': 'Москва'}) == []
 
 
 def test_specific_shelter_wikipedia_article_is_not_blocked():
     item = {'title': 'Бункер Сталина — Википедия',
             'url': 'https://ru.wikipedia.org/wiki/' + quote('Бункер_Сталина'),
             'image_url': 'https://upload.wikimedia.org/wikipedia/commons/entrance.jpg'}
-    assert not osint._is_junk_source(item)
-    assert not osint._is_junk_photo(item)
+    assert not _sources_filtering._is_junk_source(item)
+    assert not _photos_filtering._is_junk_photo(item)
 
 
 def test_wikipedia_commons_photos_require_open_license_and_keep_attribution():
-    from infrastructure.osint.osint_evidence import _open_commons_license, wikipedia_photos_for_sources
+    from infrastructure.osint.sources.evidence import _open_commons_license, wikipedia_photos_for_sources
 
     assert _open_commons_license('CC BY-SA 4.0')
     assert _open_commons_license('CC BY 4.0')
@@ -99,14 +103,14 @@ def test_generic_shelter_publisher_suffix_does_not_identify_an_object(publisher)
     }
     place['description'] = relevant['url']
     relevant.update(engine='web_page', query=relevant['url'], gallery_scope='primary')
-    report = osint._refilter_report({'items': [unrelated, relevant],
+    report = _reports_verification._refilter_report({'items': [unrelated, relevant],
                                     'photos': [unrelated, relevant]}, place)
     assert report['items'] == [relevant]
     assert report['photos'] == [relevant]
 
 
 def test_shelter_address_after_dash_is_preserved():
-    assert not osint._is_junk_source({
+    assert not _sources_filtering._is_junk_source({
         'title': 'Убежище — Москва, 1-я Дубровская ул., 6',
         'url': 'https://example.org/shelter',
     })
@@ -123,16 +127,16 @@ def test_campus_acronym_is_required_in_external_sources(region):
     wrong = [item('Заброшенные корпуса санатория'),
              item('Заброшенные корпуса психиатрической больницы')]
     right = item('Заброшенные корпуса ТГСА — Тверская область')
-    assert osint._unique_name_tokens(place['name']) == {'тгса'}
-    assert osint._filter_photos(wrong + [right], place) == [right]
-    assert osint._filter_sources(wrong + [right], place) == [right]
+    assert _sources_filtering._unique_name_tokens(place['name']) == {'тгса'}
+    assert _photos_filtering._filter_photos(wrong + [right], place) == [right]
+    assert _sources_filtering._filter_sources(wrong + [right], place) == [right]
     # A name/acronym match alone no longer confirms a cached gallery.
-    assert osint._refilter_report({'photos': wrong + [right]}, place)['photos'] == []
+    assert _reports_verification._refilter_report({'photos': wrong + [right]}, place)['photos'] == []
 
 
 def test_short_acronym_is_not_discarded_for_longer_generic_words():
-    assert osint._unique_name_tokens('Корпуса МГУ') == {'мгу'}
-    assert osint._unique_name_tokens('корпуса тгса') == {'тгса'}
+    assert _sources_filtering._unique_name_tokens('Корпуса МГУ') == {'мгу'}
+    assert _sources_filtering._unique_name_tokens('корпуса тгса') == {'тгса'}
 
 
 @pytest.mark.parametrize('title', ['СПТУ-23', 'СПТУ №23', 'спту 23', 'СПТУ — 23'])
@@ -145,10 +149,10 @@ def test_numbered_institution_requires_complete_number(title):
                 'image_url': 'https://swalker.ru/23.jpg'}
     right = item(title)
     wrong = [item('СПТУ-3'), item('СПТУ-230'), item('СПТУ-123'), item('СПТУ')]
-    assert osint._filter_sources(wrong + [right], place) == [right]
-    assert osint._filter_photos(wrong + [right], place) == [right]
+    assert _sources_filtering._filter_sources(wrong + [right], place) == [right]
+    assert _photos_filtering._filter_photos(wrong + [right], place) == [right]
     # The caption has no locality or primary-source evidence.
-    assert osint._refilter_report({'items': wrong + [right]}, place)['items'] == []
+    assert _reports_verification._refilter_report({'items': wrong + [right]}, place)['items'] == []
 
 
 def test_summer_kindergarten_does_not_match_age_in_biography():
@@ -159,13 +163,13 @@ def test_summer_kindergarten_does_not_match_age_in_biography():
     kindergarten = {'title': 'Летний детский сад №1985 (Московская область)',
                     'snippet': 'Работал до 2009 года.',
                     'url': 'https://urban3p.ru/object28021', 'engine': 'duckduckgo'}
-    assert osint._filter_sources([biography, kindergarten], place) == [kindergarten]
+    assert _sources_filtering._filter_sources([biography, kindergarten], place) == [kindergarten]
     # A generic kindergarten name and oblast do not establish object identity.
-    assert osint._refilter_report({'items': [biography, kindergarten]}, place)['items'] == []
+    assert _reports_verification._refilter_report({'items': [biography, kindergarten]}, place)['items'] == []
     photo = dict(biography, source_url=biography['url'], image_url='https://example.org/portrait.jpg')
-    assert osint._filter_photos([photo], place) == []
+    assert _photos_filtering._filter_photos([photo], place) == []
     inflected = dict(kindergarten, title='Фото летнего детского сада №1985')
-    assert osint._filter_sources([inflected], place) == [inflected]
+    assert _sources_filtering._filter_sources([inflected], place) == [inflected]
 
 
 def test_shelter_report_requires_object_identity_not_shared_city():
@@ -188,24 +192,24 @@ def test_shelter_report_requires_object_identity_not_shared_city():
             'Убежище гражданской обороны - fire.info',
         ]
     ]
-    report = osint._refilter_report({'items': wrong, 'photos': wrong,
+    report = _reports_verification._refilter_report({'items': wrong, 'photos': wrong,
                                    'assessment': {}}, place)
     assert [item['url'] for item in report['items']] == [source]
     assert report['photos'] == []
-    assert report['assessment'] == osint.assess_osint_items(report['items'])
-    assert osint._matches_shelter_identity({
+    assert report['assessment'] == _reports_assessment.assess_osint_items(report['items'])
+    assert _sources_filtering._matches_shelter_identity({
         'source_url': 'https://wikimapia.org/38437817/en/Shelter',
     }, place)
-    assert osint._matches_shelter_identity({
+    assert _sources_filtering._matches_shelter_identity({
         'title': 'Убежище на улице Юлиана Семенова, Москва',
     }, place)
-    assert not osint._matches_shelter_identity({
+    assert not _sources_filtering._matches_shelter_identity({
         'source_url': 'https://wikimapia.org/384378170/en/Shelter',
     }, place)
 
 
 def test_generic_shelter_without_address_does_not_match_city_alone():
-    assert osint._filter_sources([{
+    assert _sources_filtering._filter_sources([{
         'title': 'Убежище, Москва, Дубровская улица',
         'url': 'https://example.org/object',
     }], {'name': 'Убежище гражданской обороны (ru)', 'region': 'Москва'}) == []
@@ -233,19 +237,19 @@ def test_manor_does_not_match_namesake_housing(place, title):
              'url': 'https://wikimapia.org/17184089',
              'source_url': 'https://wikimapia.org/17184089',
              'image_url': 'https://example.org/manor.jpg'}
-    assert osint._filter_sources([wrong, right], place) == [right]
-    assert osint._filter_photos([wrong, right], place) == [right]
-    report = osint._refilter_report({'items': [wrong, right], 'photos': [wrong, right],
+    assert _sources_filtering._filter_sources([wrong, right], place) == [right]
+    assert _photos_filtering._filter_photos([wrong, right], place) == [right]
+    report = _reports_verification._refilter_report({'items': [wrong, right], 'photos': [wrong, right],
                                    'assessment': {}}, place)
     assert wrong not in report['items']
     assert report['photos'] == []
     assert any(row['candidate']['url'] == right['url'] and row['status'] == 'unconfirmed'
                for row in report['verification']['sources'])
-    assert report['assessment'] == osint.assess_osint_items(report['items'])
+    assert report['assessment'] == _reports_assessment.assess_osint_items(report['items'])
 
 
 def test_enrichment_does_not_spend_page_budget_on_unsupported_search_noise(monkeypatch):
-    from infrastructure.osint import osint_evidence as evidence
+    import infrastructure.osint.sources.evidence as evidence
     noise = [{'url': f'https://example.org/{i}', 'title': 'Общая страница'} for i in range(8)]
     relevant = {'url': 'https://wikimapia.org/123', 'title': 'РЛС Дунай'}
     calls = []

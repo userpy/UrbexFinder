@@ -11,7 +11,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from domain.rules import DomainError
-from .osint_identity import coordinates, distance
+from infrastructure.osint.sources.identity import coordinates, distance
 
 _PATH = re.compile(r'/z1/itiles/(?:[0-3]{3}/)*[0-3]{1,3}\.xy')
 

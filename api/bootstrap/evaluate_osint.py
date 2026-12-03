@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 
 from domain.rules import DomainError
-from infrastructure.osint.evaluation import compare, evaluate, load_cases
+from infrastructure.osint.reports.evaluation import compare, evaluate, load_cases
 from infrastructure.osint.report_runtime import report_events
-from infrastructure.osint.service import _verify_report, build_osint_report
+from infrastructure.osint.reports.verification import _verify_report
+from infrastructure.osint.service import build_osint_report
 
 
 def main():

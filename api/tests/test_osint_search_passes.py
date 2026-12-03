@@ -1,9 +1,21 @@
+import concurrent.futures as _concurrent_futures
+import httpx as _httpx
+import infrastructure.osint.limits as _limits
+import infrastructure.osint.photos.collection as _photos_collection
+import infrastructure.osint.providers.urban3p as _providers_urban3p
+import infrastructure.osint.providers.vk as _providers_vk
+import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.search.client as _search_client
+import infrastructure.osint.search.queries as _search_queries
+import infrastructure.osint.sources.evidence as _sources_evidence
+import time as _time
 import httpx
 import pytest
 
 from domain.rules import DomainError
-from infrastructure.osint import service as osint
-from infrastructure.osint.osint_identity import source_key
+
+from infrastructure.osint.sources.identity import source_key
+from infrastructure.osint.sources.evidence import enrich_candidates as real_enrich_candidates
 
 
 PLACE = {
@@ -34,20 +46,22 @@ def search_backend(monkeypatch):
         calls.append(dict(params))
         return httpx.Response(200, json={'results': handler(params)}, request=httpx.Request('GET', url))
 
-    osint.clear_search_cache()
-    monkeypatch.setattr(osint, '_last_request', 0)
-    monkeypatch.setattr(osint, '_REQUEST_SPACING', 0)
-    monkeypatch.setattr(osint.httpx, 'get', get)
-    monkeypatch.setattr(osint, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
-    for helper in ('description_photos_for_links', 'vk_sources_for_links',
-                   'wikipedia_photos_for_sources', 'urban3p_photos_for_links', 'site_photos_for_links'):
-        monkeypatch.setattr(osint, helper, lambda *args, **kwargs: [])
+    _search_client.clear_search_cache()
+    monkeypatch.setattr(_search_client, '_last_request', 0)
+    monkeypatch.setattr(_search_client, '_REQUEST_SPACING', 0)
+    monkeypatch.setattr(_httpx, 'get', get)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
+    monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_sources_evidence, 'wikipedia_photos_for_sources', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_photos_collection, 'site_photos_for_links', lambda *args, **kwargs: [])
     yield install
-    osint.clear_search_cache()
+    _search_client.clear_search_cache()
 
 
 def build(place=PLACE):
-    return osint._build_osint_report('https://search.example', 'https://urbex.example', place)
+    return _reports_assembly._build_osint_report('https://search.example', 'https://urbex.example', place)
 
 
 def test_sufficient_verified_sources_stop_after_primary_search(search_backend):
@@ -66,14 +80,14 @@ def test_sufficient_verified_sources_stop_after_primary_search(search_backend):
 
 
 def test_sparse_search_expands_alias_catalog_coordinates_and_second_page(search_backend, monkeypatch):
-    initial, _ = osint._search_passes(PLACE)
+    initial, _ = _search_queries._search_passes(PLACE)
     fetched = []
 
     def enrich(place, rows, refs, **kwargs):
         fetched.extend(source_key(row['url']) for row in rows)
         return rows
 
-    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', enrich)
 
     def results(p):
         if p['categories'] == 'images':
@@ -129,7 +143,7 @@ def test_empty_results_expand_without_paginating_empty_queries(search_backend):
 
 
 def test_failed_expansion_preserves_first_pass_results(search_backend):
-    initial, _ = osint._search_passes(PLACE)
+    initial, _ = _search_queries._search_passes(PLACE)
 
     def results(p):
         if p['categories'] == 'images':
@@ -156,13 +170,13 @@ def test_complete_search_outage_still_raises(search_backend):
 def test_expansion_does_not_restart_expired_budget(search_backend, monkeypatch):
     calls = search_backend(lambda p: [hit('first')] if p['categories'] == 'general' else [])
     now = [100.0]
-    monkeypatch.setattr(osint.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(_time, 'monotonic', lambda: now[0])
 
     def enrich(place, rows, refs, **kwargs):
-        now[0] += osint._SEARCH_DEADLINE + 1
+        now[0] += _limits._SEARCH_DEADLINE + 1
         return rows
 
-    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', enrich)
     report = build()
     assert report['search_diagnostics']['passes'] == 1
     assert report['search_diagnostics']['expansion_reason'] == 'budget_exhausted'
@@ -174,8 +188,8 @@ def test_second_pass_uses_only_remaining_time(search_backend, monkeypatch):
     search_backend(lambda p: [hit('first')] if p['categories'] == 'general' else [])
     now = [100.0]
     timeouts = []
-    real_wait = osint.wait
-    monkeypatch.setattr(osint.time, 'monotonic', lambda: now[0])
+    real_wait = _concurrent_futures.wait
+    monkeypatch.setattr(_time, 'monotonic', lambda: now[0])
 
     def wait(futures, *, timeout):
         timeouts.append(timeout)
@@ -185,15 +199,15 @@ def test_second_pass_uses_only_remaining_time(search_backend, monkeypatch):
         now[0] += 5
         return rows
 
-    monkeypatch.setattr(osint, 'wait', wait)
-    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    monkeypatch.setattr(_concurrent_futures, 'wait', wait)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', enrich)
     report = build()
     assert report['search_diagnostics']['passes'] == 2
-    assert timeouts == [osint._SEARCH_DEADLINE, osint._SEARCH_DEADLINE - 5]
+    assert timeouts == [_limits._SEARCH_DEADLINE, _limits._SEARCH_DEADLINE - 5]
 
 
 def test_expanded_sources_still_require_matching_geography(search_backend, monkeypatch):
-    initial, _ = osint._search_passes(PLACE)
+    initial, _ = _search_queries._search_passes(PLACE)
 
     def results(p):
         if p['categories'] == 'images':
@@ -208,7 +222,7 @@ def test_expanded_sources_still_require_matching_geography(search_backend, monke
         }) for row in rows]
 
     search_backend(results)
-    monkeypatch.setattr(osint, 'enrich_candidates', enrich)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', enrich)
     report = build()
     assert report['search_diagnostics']['passes'] == 2
     assert any(row['url'].endswith('wrong-region') for row in report['source_candidates'])
@@ -217,18 +231,18 @@ def test_expanded_sources_still_require_matching_geography(search_backend, monke
 
 def test_page_number_is_part_of_search_cache_key(search_backend):
     calls = search_backend(lambda p: [hit(f"page-{p['pageno']}")])
-    first = osint._search('https://search.example', '', 'Завод', pageno=1)
-    second = osint._search('https://search.example', '', 'Завод', pageno=2)
+    first = _search_client._search('https://search.example', '', 'Завод', pageno=1)
+    second = _search_client._search('https://search.example', '', 'Завод', pageno=2)
     assert first[0]['url'] != second[0]['url']
-    assert osint._search('https://search.example', '', 'Завод', pageno=1) == first
-    assert osint._search('https://search.example', '', 'Завод', pageno=2) == second
+    assert _search_client._search('https://search.example', '', 'Завод', pageno=1) == first
+    assert _search_client._search('https://search.example', '', 'Завод', pageno=2) == second
     assert [p['pageno'] for p in calls] == [1, 2]
 
 
 def test_discovery_passes_share_the_page_verification_budget(search_backend, monkeypatch):
-    from infrastructure.osint import osint_evidence
+    import infrastructure.osint.sources.evidence as osint_evidence
 
-    initial, _ = osint._search_passes(PLACE)
+    initial, _ = _search_queries._search_passes(PLACE)
     fetched = []
 
     def results(p):
@@ -239,7 +253,7 @@ def test_discovery_passes_share_the_page_verification_budget(search_backend, mon
                 for i in range(offset, offset + 8)]
 
     search_backend(results)
-    monkeypatch.setattr(osint, 'enrich_candidates', osint_evidence.enrich_candidates)
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', real_enrich_candidates)
     monkeypatch.setattr(osint_evidence, '_fetch', lambda url: fetched.append(url))
     report = build()
     assert report['search_diagnostics']['passes'] == 2

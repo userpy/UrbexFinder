@@ -1,7 +1,10 @@
+import infrastructure.osint.providers.generic as _providers_generic
+import infrastructure.osint.reports.verification as _reports_verification
+import infrastructure.osint.sources.links as _sources_links
 import pytest
-from infrastructure.osint import service as osint
-from infrastructure.osint import osint_description as description
-from infrastructure.osint.osint_identity import primary_gallery, catalog_gallery_matches
+
+
+from infrastructure.osint.sources.identity import primary_gallery, catalog_gallery_matches
 
 PAGE = 'http://podmoskovnye.ru/usadba/ysadbi-rossii-po-oblastyam-i-regionam/135-yaroslavskaya/209-shill'
 PHOTO = 'http://podmoskovnye.ru/images/stories/photos/yaroslavskaya/shill/Главный%20дом..jpg'
@@ -23,11 +26,11 @@ def test_old_parsed_shill_gallery_is_recovered_without_search_or_network():
     payload = {'items': [], 'photos': [], 'verification': {'photos': [
         {'candidate': photo, 'status': 'unconfirmed', 'reasons': ['Old rule']}
     ]}}
-    result = osint._refilter_report(payload, place)
+    result = _reports_verification._refilter_report(payload, place)
     assert result['photos'] == [photo]
     assert result['items'][0]['url'] == PAGE
     assert result['verification']['photos'][0]['status'] == 'accepted'
-    assert description.links_from_description(place['description'])[0]['title'] == PAGE
+    assert _sources_links.links_from_description(place['description'])[0]['title'] == PAGE
 
 
 @pytest.mark.parametrize('image', [
@@ -45,13 +48,13 @@ def test_catalog_image_alone_does_not_bypass_source_or_scraper_provenance():
     photo = {'title': 'Шилля усадьба', 'source_url': PAGE, 'image_url': PHOTO,
              'query': 'усадьба Шилля', 'engine': 'bing images'}
     place = {'name': 'Шилля усадьба', 'description': PAGE}
-    assert osint._refilter_report({'photos': [photo]}, place)['photos'] == []
+    assert _reports_verification._refilter_report({'photos': [photo]}, place)['photos'] == []
     photo.update(query=PAGE, engine='web_page')
-    assert osint._refilter_report({'photos': [photo]}, {'name': 'Шилля усадьба'})['photos'] == []
+    assert _reports_verification._refilter_report({'photos': [photo]}, {'name': 'Шилля усадьба'})['photos'] == []
 
 
 def test_main_gallery_recovers_only_verified_estate_photos_from_saved_report(monkeypatch):
-    from infrastructure.osint import source_photos as sources
+    import infrastructure.osint.photos.source_gallery as sources
     monkeypatch.setattr(sources, 'generic_page_photos_for_links',
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError('No network needed')))
     photo = {'title': 'Шилля усадьба', 'source_url': PAGE, 'image_url': PHOTO,
@@ -64,7 +67,7 @@ def test_main_gallery_recovers_only_verified_estate_photos_from_saved_report(mon
 
 
 def test_description_link_overrides_conflicting_identity_and_recovers_gallery():
-    from infrastructure.osint.osint_identity import source_key
+    from infrastructure.osint.sources.identity import source_key
     photo = {'title': 'Шилля усадьба', 'source_url': PAGE, 'image_url': PHOTO,
              'query': PAGE, 'engine': 'web_page', 'gallery_scope': 'primary',
              'page_identity': {'source_key': source_key(PAGE), 'title': 'Шилля усадьба',
@@ -75,15 +78,15 @@ def test_description_link_overrides_conflicting_identity_and_recovers_gallery():
     report = {'photos': [], 'verification': {'photos': [
         {'candidate': photo, 'status': 'rejected', 'reasons': ['Не совпадает тип объекта']}
     ]}}
-    result = osint._refilter_report(report, place)
+    result = _reports_verification._refilter_report(report, place)
     assert result['photos'] == [photo]
     assert result['verification']['sources'][0]['status'] == 'accepted'
     assert result['verification']['sources'][0]['evidence'] == ['reference']
-    assert osint._refilter_report(report, dict(place, description=''))['photos'] == []
+    assert _reports_verification._refilter_report(report, dict(place, description=''))['photos'] == []
 
 
 def test_description_link_does_not_confirm_other_estates_or_lookalike_hosts():
-    from infrastructure.osint.osint_identity import verify_source
+    from infrastructure.osint.sources.identity import verify_source
     place = {'name': 'Завод'}
     assert verify_source(place, {'url': PAGE, 'title': 'Усадьба'},
                          [PAGE.replace('209-shill', '210-other')]).status == 'rejected'
@@ -98,9 +101,9 @@ def test_gantry_sidebar_layout_class_does_not_remove_article(monkeypatch):
         <h1>Богородское</h1><div itemprop="articleBody"><img src="{image}"></div></div>
         <aside><img src="/images/other.jpg"></aside></body>'''
     assert primary_gallery(html, page) == (True, [image])
-    monkeypatch.setattr(description, '_fetch_generic_html', lambda _: html)
-    photos = description.generic_page_photos_for_links([{'url': page}])
-    report = osint._refilter_report({'photos': photos}, {'name': 'Богородское', 'description': page})
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', lambda _: html)
+    photos = _providers_generic.generic_page_photos_for_links([{'url': page}])
+    report = _reports_verification._refilter_report({'photos': photos}, {'name': 'Богородское', 'description': page})
     assert [p['image_url'] for p in report['photos']] == [image]
 
 
@@ -113,5 +116,5 @@ def test_old_http_article_is_fetched_over_https(monkeypatch):
         return httpx.Response(200, text='<html>' + 'x' * 500 + '</html>')
     monkeypatch.setattr(httpx, 'Client', lambda **kwargs: original(
         **{**kwargs, 'transport': httpx.MockTransport(respond)}))
-    assert description._fetch_generic_html(PAGE)
+    assert _providers_generic._fetch_generic_html(PAGE)
     assert calls == [PAGE.replace('http:', 'https:')]

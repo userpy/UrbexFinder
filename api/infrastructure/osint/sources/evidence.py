@@ -10,9 +10,9 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import quote, unquote, urlparse
 import httpx
-from .osint_identity import extract_page_identity, source_key, verify_source
-from .osint_profile import build_place_profile
-from .osint_sources import MIN_CONFIRMED_SOURCES, evidence_url_allowed
+from infrastructure.osint.sources.identity import extract_page_identity, source_key, verify_source
+from infrastructure.osint.sources.profile import build_place_profile
+from infrastructure.osint.search.scopes import MIN_CONFIRMED_SOURCES, evidence_url_allowed
 
 _cache = OrderedDict()
 _lock = Lock()
@@ -60,7 +60,7 @@ def _fetch(url):
             trace['transport'] = 'cache'
             return cached[1]
     evidence = None
-    from .wikimapia import is_object_url, fetch_html
+    from infrastructure.osint.providers.wikimapia import is_object_url, fetch_html
     if is_object_url(url):
         trace['transport'] = 'wikimapia'
         html = fetch_html(url)
@@ -247,7 +247,7 @@ def enrich_candidates(place, candidates, reference_urls, *, budget: EvidenceBudg
         deadline = min(deadline, budget.deadline)
     profile = build_place_profile(place, reference_urls=reference_urls)
     rows = [dict(row) for row in candidates]
-    from .wikimapia import is_object_url
+    from infrastructure.osint.providers.wikimapia import is_object_url
 
     def update_status(row):
         key = source_key(row.get('url'))

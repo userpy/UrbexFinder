@@ -1,14 +1,17 @@
+import infrastructure.osint.providers.yandex_maps as _providers_yandex_maps
+import infrastructure.osint.reports.verification as _reports_verification
+import infrastructure.osint.search.queries as _search_queries
 from collections import OrderedDict
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
 
 import pytest
 
-from infrastructure.osint import service as osint
-from infrastructure.osint import osint_description
-from infrastructure.osint import osint_evidence
-from infrastructure.osint.osint_identity import source_key, verify_source
-from infrastructure.osint.osint_profile import build_place_profile
+
+
+import infrastructure.osint.sources.evidence as osint_evidence
+from infrastructure.osint.sources.identity import source_key, verify_source
+from infrastructure.osint.sources.profile import build_place_profile
 from infrastructure.search.semantic_ranking import _place_text
 
 
@@ -29,7 +32,7 @@ def candidate(title='Завод Полярная звезда', **identity):
 
 
 def test_same_explicit_alias_reaches_search_ranking_and_verification():
-    queries = osint.generate_osint_queries(PLACE)
+    queries = _search_queries.generate_osint_queries(PLACE)
     assert any(q.strategy == 'alias' and 'Завод Полярная звезда' in q.query for q in queries)
     assert 'Завод Полярная звезда' in _place_text(PLACE)
     assert verify_source(PLACE, candidate()).status == 'accepted'
@@ -42,7 +45,7 @@ def test_same_explicit_alias_reaches_search_ranking_and_verification():
     ({}, ''),
 ])
 def test_catalog_queries_include_available_geography(metadata, location):
-    queries = osint.generate_osint_queries({'name': 'Лагерь Восток', **metadata})
+    queries = _search_queries.generate_osint_queries({'name': 'Лагерь Восток', **metadata})
     site_queries = [row.query for row in queries if row.strategy == 'site']
     assert site_queries
     subject = ' '.join(part for part in ('Лагерь Восток', location) if part)
@@ -57,7 +60,7 @@ def test_catalog_queries_keep_geography_and_complete_operators_with_long_names()
         'name': 'Заброшенный пионерский лагерь Восток ' * 4,
         'full_address': 'деревня Александровка, Ленинградская область',
     }
-    queries = osint.generate_osint_queries(place, max_queries=50)
+    queries = _search_queries.generate_osint_queries(place, max_queries=50)
     site_queries = [row.query for row in queries if row.strategy == 'site']
     assert site_queries
     operators = []
@@ -68,7 +71,7 @@ def test_catalog_queries_keep_geography_and_complete_operators_with_long_names()
         assert len(query) <= 200
         assert sites.endswith(')')
         operators.extend(sites[:-1].split(' OR '))
-    assert sorted(operators) == sorted(f'site:{site}' for site in osint._QG_SITES)
+    assert sorted(operators) == sorted(f'site:{site}' for site in _search_queries._QG_SITES)
 
 
 @pytest.mark.parametrize('identity', [
@@ -139,7 +142,7 @@ def test_invalid_coordinates_are_consistent_across_search_and_verification(point
     profile = build_place_profile(place)
     assert profile.point is None
     assert profile.coordinate_query == ''
-    assert not any(q.strategy == 'coordinates' for q in osint.generate_osint_queries(place, max_queries=20))
+    assert not any(q.strategy == 'coordinates' for q in _search_queries.generate_osint_queries(place, max_queries=20))
 
 
 def test_address_fallback_and_empty_card():
@@ -147,7 +150,7 @@ def test_address_fallback_and_empty_card():
     profile = build_place_profile(place)
     assert profile.settlement == 'Истра'
     assert profile.region == 'Московская область'
-    assert osint.generate_osint_queries({}) == []
+    assert _search_queries.generate_osint_queries({}) == []
     assert verify_source({}, candidate()).status == 'unconfirmed'
 
 
@@ -165,26 +168,26 @@ def test_alias_is_used_when_prioritizing_primary_page_fetches(monkeypatch):
 def test_yandex_discovery_uses_card_alias_before_fetching_gallery(monkeypatch):
     page = ('<div data-id="123"><div class="search-business-snippet-view__title">'
             'Завод Полярная звезда</div><a href="/maps/org/factory/123/"></a></div>')
-    monkeypatch.setattr(osint_description, '_fetch_ymaps_html', lambda url: page)
+    monkeypatch.setattr(_providers_yandex_maps, '_fetch_ymaps_html', lambda url: page)
     calls = []
-    monkeypatch.setattr(osint_description, '_ymaps_photos_from_org',
+    monkeypatch.setattr(_providers_yandex_maps, '_ymaps_photos_from_org',
                         lambda slug, oid, **kw: calls.append(oid) or [])
-    osint_description.yandex_maps_photos_for_place(PLACE)
+    _providers_yandex_maps.yandex_maps_photos_for_place(PLACE)
     assert calls == ['123']
 
 
 def test_cached_candidate_is_rechecked_when_aliases_change():
     place = dict(PLACE, aliases=[])
     source = candidate()
-    cached = osint._refilter_report({'items': [source]}, place)
+    cached = _reports_verification._refilter_report({'items': [source]}, place)
     assert cached['confirmed_total'] == 0
-    updated = osint._refilter_report(cached, PLACE)
+    updated = _reports_verification._refilter_report(cached, PLACE)
     assert updated['confirmed_total'] == 1
-    assert osint._refilter_report(updated, place)['confirmed_total'] == 0
+    assert _reports_verification._refilter_report(updated, place)['confirmed_total'] == 0
 
 
 def test_wikimapia_queries_and_cache_follow_profile_changes(monkeypatch):
-    from infrastructure.osint import wikimapia_discovery as discovery
+    import infrastructure.osint.providers.wikimapia_discovery as discovery
 
     monkeypatch.setattr(discovery, '_cache', OrderedDict())
     calls = []

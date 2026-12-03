@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 from domain.rules import DomainError
-from infrastructure.osint import wikimapia_map as maps
+import infrastructure.osint.providers.wikimapia_map as maps
 
 POINT = (56.145, 37.4074)
 PATH = '/z1/itiles/030/231/010/122/3.xy'
