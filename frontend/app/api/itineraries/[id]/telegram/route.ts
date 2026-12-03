@@ -24,7 +24,7 @@ export async function POST(
   }
 
   try {
-    const base = process.env.API_INTERNAL_URL || "http://127.0.0.1:58000";
+    const base = process.env.API_INTERNAL_URL || "http://api:8000";
     const response = await fetch(
       new URL(`/api/itineraries/${id}/telegram`, base),
       {

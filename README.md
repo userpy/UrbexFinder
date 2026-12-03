@@ -88,7 +88,8 @@ API, миграции и инициализация хранилища чита�
 дублирующих блоков `environment`. Их `ELASTICSEARCH_HOST/USER/PASSWORD` и
 `ELASTIC_URL` определены в конце `.env` ссылками на общие `URBEX_ELASTICSEARCH_*`.
 У `web` остаются только две явно передаваемые переменные: `API_INTERNAL_URL`
-из `DOCKER_API_INTERNAL_URL` и `EXPORT_PUBLIC_ORIGIN` из адреса сайта.
+из `.env` (`http://api:8000`, обращение напрямую к сервису в Docker-сети)
+и `EXPORT_PUBLIC_ORIGIN` из адреса сайта.
 Полный `.env` с серверными секретами в контейнер `web` не передаётся.
 Адреса БД, MinIO, SearXNG и semantic задаются в нём; имена `db`, `minio`,
 `searxng`, `semantic` относятся к Docker-сети. `URBEX_DATABASE_URL` собирается
@@ -106,7 +107,7 @@ API, миграции и инициализация хранилища чита�
 docker compose up -d --build
 # API в Docker, frontend с горячей перезагрузкой
 docker compose up -d --build api
-npm --prefix frontend run dev
+API_INTERNAL_URL=http://127.0.0.1:58000 npm --prefix frontend run dev
 # Production: задайте URBEX_PROD_ORIGIN и production-пароли в .env
 docker compose -f docker-compose.prod.yml up -d --build
 # Тесты

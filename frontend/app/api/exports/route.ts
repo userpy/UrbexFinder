@@ -82,7 +82,7 @@ async function hasSession(
 
   const base =
     process.env.API_INTERNAL_URL ||
-    "http://127.0.0.1:58000";
+    "http://api:8000";
 
   const response = await fetch(
     new URL("/api/auth/me", base),
