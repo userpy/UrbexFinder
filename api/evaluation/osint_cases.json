@@ -1,0 +1,1037 @@
+{
+  "version": 1,
+  "live_ready": false,
+  "description": "32 контрольных сценария из тестов идентификации. Ожидания взяты из assert, а не из текущих ответов алгоритма. Данные включают искусственные URL и не являются проверенной выборкой реальных объектов.",
+  "cases": [
+    {
+      "id": "test_reference_identity_is_not_url_prefix_or_engine_label-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_reference_identity_is_not_url_prefix_or_engine_label"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище\nhttp://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://wikimapia.org/38437817/en/Shelter",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://wikimapia.org/38437817/en/Shelter",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_generic_type_and_city_are_not_identity-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_generic_type_and_city_are_not_identity"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище гражданской обороны — Москва",
+            "url": "https://example.org/object",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_full_address_normalization_and_missing_house-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_full_address_normalization_and_missing_house"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "address": "ул. Юлиана Семенова, 6, Москва"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_coordinates_require_name_type_and_precision-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_coordinates_require_name_type_and_precision"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище завода АЗЛК",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище завода АЗЛК",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "latitude": 55.64086,
+              "longitude": 37.39278
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_pushkino_church_yandex_address_and_wikimapia_name_variants_confirm_photos-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_pushkino_church_yandex_address_and_wikimapia_name_variants_confirm_photos"
+      },
+      "place": {
+        "name": "Церковь Спаса Нерукотворного образа. Пушкино (Клязьма)",
+        "full_address": "20, Лермонтовская улица, микрорайон Клязьма, Пушкино, Пушкинский городской округ, Московская область, 141200, Россия",
+        "latitude": 55.977016,
+        "longitude": 37.837824
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Храм Спаса Нерукотворного Образа в Клязьме - Пушкино",
+            "url": "http://wikimapia.org/8778577/ru/Храм-Спаса-Нерукотворного-Образа-в-Клязьме",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "wikimapia.org:8778577",
+              "title": "Храм Спаса Нерукотворного Образа в Клязьме (Пушкино)",
+              "latitude": 56.2,
+              "longitude": 37.8377935
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "http://wikimapia.org/8778577/ru/Храм-Спаса-Нерукотворного-Образа-в-Клязьме",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_townhouse_conflict_and_historical_article-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_townhouse_conflict_and_historical_article"
+      },
+      "place": {
+        "name": "Рождествено",
+        "description": "Информация об усадьбе\nhttp://wikimapia.org/38437817/ru/Убежище",
+        "region": "Московская область"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Посёлок таунхаусов Рождествено",
+            "url": "http://wikimapia.org/38437817/ru/Убежище",
+            "snippet": "Рядом усадьба Рождествено"
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "http://wikimapia.org/38437817/ru/Убежище",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_primary_page_does_not_read_publisher_sidebar_or_other_graph_objects-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_primary_page_does_not_read_publisher_sidebar_or_other_graph_objects"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "title": "Убежище",
+              "text": "Убежище Описание ",
+              "locality": "Москва",
+              "address": "улица Юлиана Семенова, дом 6, Москва",
+              "latitude": 55.64085,
+              "longitude": 37.39277
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_numeric_identity_does_not_confuse_dates_or_partial_numbers-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_numeric_identity_does_not_confuse_dates_or_partial_numbers"
+      },
+      "place": {
+        "name": "СПТУ-23",
+        "region": "Владимирская область"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "СПТУ-230, Владимирская область",
+            "url": "https://example.org/object",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_numbered_radio_center_match_survives_offset_source_coordinates-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_numbered_radio_center_match_survives_offset_source_coordinates"
+      },
+      "place": {
+        "name": "Радиоцентр № 9",
+        "description": "Отделение «Радиоцентр №9». Передающая средневолновая антенна-мачта.",
+        "full_address": "«Волга», Богородский городской округ, Московская область",
+        "latitude": 55.83583,
+        "longitude": 38.34333
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Заброшенный радиоцентр № 9 ФГУП «РТРС» — Электроугли",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "latitude": 55.7,
+              "longitude": 38.2
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_generic_factory_matches_exact_named_neighborhood_but_not_city_only-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_generic_factory_matches_exact_named_neighborhood_but_not_city_only"
+      },
+      "place": {
+        "name": "Небольшой заброшенный завод",
+        "full_address": "Дальняя улица, Керамик, Балашиха, городской округ Балашиха, Московская область",
+        "description": "Завод с территорией 150 на 200 метров."
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Завод «Керамик» (Московская область)",
+            "url": "https://urban3p.ru/object28395",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://urban3p.ru/object28395",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_page_metadata_cannot_be_borrowed_from_another_url-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_page_metadata_cannot_be_borrowed_from_another_url"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/other",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "address": "улица Юлиана Семенова, дом 6"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/other",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_region_and_city_conflicts_override_same_street_and_house-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_region_and_city_conflicts_override_same_street_and_house"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семенова, дом 6, город Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "address": "улица Юлиана Семенова, дом 6",
+              "locality": "Тверь"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_street_and_house_without_settlement_are_insufficient-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_street_and_house_without_settlement_are_insufficient"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "address": "улица Юлиана Семенова, дом 6"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_camp_real_map_offset_and_structured_district_address-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_camp_real_map_offset_and_structured_district_address"
+      },
+      "place": {
+        "name": "Пионерлагерь «Голубой Факел»",
+        "latitude": 55.323611,
+        "longitude": 37.778627,
+        "full_address": "Красное, городской округ Домодедово, Московская область"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Пионерский лагерь Голубой факел",
+            "url": "https://yandex.com/maps/org/pionerskiy_lager_goluboy_fakel/170329852852/",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "yandex_maps:170329852852",
+              "latitude": 55.32419,
+              "longitude": 37.779987,
+              "address": "Московская область, Домодедово, микрорайон Белые Столбы, территория Радуга"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://yandex.com/maps/org/pionerskiy_lager_goluboy_fakel/170329852852/",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_exact_abbreviated_camp_title_matches_without_manual_reference-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_exact_abbreviated_camp_title_matches_without_manual_reference"
+      },
+      "place": {
+        "name": "Заброшенный п/л под Истрой",
+        "category": "разное",
+        "description": "Заброшенный пионерский лагерь.",
+        "full_address": "Буньково, муниципальный округ Истра, Московская область",
+        "latitude": 55.8907,
+        "longitude": 36.8257
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Заброшенный п/л под Истрой (Московская область) / Архив",
+            "url": "https://urban3p.ru/object1593/",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://urban3p.ru/object1593/",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_named_airfield_source_matches_within_large_site_bounds-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_named_airfield_source_matches_within_large_site_bounds"
+      },
+      "place": {
+        "name": "Аэродром ермолино",
+        "category": "разное",
+        "full_address": "Ермолино, Боровский муниципальный округ, Калужская область",
+        "latitude": 55.220799,
+        "longitude": 36.606617
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Ермолино (аэродром)",
+            "url": "https://ru.wikipedia.org/wiki/Ермолино_(аэродром)",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "ru.wikipedia.org:/wiki/Ермолино_(аэродром)",
+              "title": "Ермолино (аэродром)",
+              "text": "Ермолино — военный аэродром совместного базирования, расположен в городе Ермолино.",
+              "latitude": 55.223934,
+              "longitude": 36.609792
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://ru.wikipedia.org/wiki/Ермолино_(аэродром)",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_pdrc_abbreviation_matches_same_site_wikimapia_object-1",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_pdrc_abbreviation_matches_same_site_wikimapia_object"
+      },
+      "place": {
+        "name": "Пдрц",
+        "category": "разное",
+        "description": "Здесь находились КВ-передатчики, подключенные к антеннам РГД.",
+        "full_address": "городской округ Солнечногорск, Московская область",
+        "latitude": 56.082651,
+        "longitude": 37.089576
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Техническое здание ПДРЦ №1 - Wikimapia",
+            "url": "https://wikimapia.org/5129849/ru/Техническое-здание-ПДРЦ-№1",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "wikimapia.org:5129849",
+              "title": "Техническое здание ПДРЦ №1",
+              "latitude": 56.0826923,
+              "longitude": 37.0896894
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://wikimapia.org/5129849/ru/Техническое-здание-ПДРЦ-№1",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_reference_identity_is_not_url_prefix_or_engine_label-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_reference_identity_is_not_url_prefix_or_engine_label"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище\nhttp://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://wikimapia.org/384378170/en/Shelter",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://wikimapia.org/384378170/en/Shelter",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_generic_type_and_city_are_not_identity-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_generic_type_and_city_are_not_identity"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "query": "Юлиана Семенова 6"
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_full_address_normalization_and_missing_house-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_full_address_normalization_and_missing_house"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "address": "улица Юлиана Семенова, Москва"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_coordinates_require_name_type_and_precision-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_coordinates_require_name_type_and_precision"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище завода АЗЛК",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище завода АЗЛК",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "latitude": 56.0,
+              "longitude": 37.39278
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_townhouse_conflict_and_historical_article-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_townhouse_conflict_and_historical_article"
+      },
+      "place": {
+        "name": "Рождествено",
+        "description": "Информация об усадьбе\nhttp://wikimapia.org/38437817/ru/Убежище",
+        "region": "Московская область"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Усадьба Рождествено",
+            "url": "http://wikimapia.org/38437817/ru/Убежище",
+            "snippet": "Неподалёку таунхаусы"
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "http://wikimapia.org/38437817/ru/Убежище",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_numeric_identity_does_not_confuse_dates_or_partial_numbers-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_numeric_identity_does_not_confuse_dates_or_partial_numbers"
+      },
+      "place": {
+        "name": "СПТУ-23",
+        "region": "Владимирская область"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "СПТУ-23, Владимирская область",
+            "url": "https://example.org/object",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_numbered_radio_center_match_survives_offset_source_coordinates-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_numbered_radio_center_match_survives_offset_source_coordinates"
+      },
+      "place": {
+        "name": "Радиоцентр № 9",
+        "description": "Отделение «Радиоцентр №9». Передающая средневолновая антенна-мачта.",
+        "full_address": "«Волга», Богородский городской округ, Московская область",
+        "latitude": 55.83583,
+        "longitude": 38.34333
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Радиоцентр № 11, Московская область",
+            "url": "https://example.org/object",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_generic_factory_matches_exact_named_neighborhood_but_not_city_only-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_generic_factory_matches_exact_named_neighborhood_but_not_city_only"
+      },
+      "place": {
+        "name": "Небольшой заброшенный завод",
+        "full_address": "Дальняя улица, Керамик, Балашиха, городской округ Балашиха, Московская область",
+        "description": "Завод с территорией 150 на 200 метров."
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Заброшенный завод в Балашихе",
+            "url": "https://example.org/balashikha-factory",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/balashikha-factory",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_region_and_city_conflicts_override_same_street_and_house-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_region_and_city_conflicts_override_same_street_and_house"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семенова, дом 6, Московская область",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "address": "улица Юлиана Семенова, дом 6, Тверская область"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_camp_real_map_offset_and_structured_district_address-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_camp_real_map_offset_and_structured_district_address"
+      },
+      "place": {
+        "name": "Пионерлагерь «Голубой Факел»",
+        "latitude": 55.323611,
+        "longitude": 37.778627,
+        "full_address": "Красное, городской округ Домодедово, Московская область"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Пионерский лагерь Голубой факел",
+            "url": "https://yandex.com/maps/org/pionerskiy_lager_goluboy_fakel/170329852852/",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "yandex_maps:170329852852",
+              "latitude": 55.32419,
+              "longitude": 37.779987,
+              "address": "Московская область, городской округ Клин"
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://yandex.com/maps/org/pionerskiy_lager_goluboy_fakel/170329852852/",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_exact_abbreviated_camp_title_matches_without_manual_reference-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_exact_abbreviated_camp_title_matches_without_manual_reference"
+      },
+      "place": {
+        "name": "Заброшенный п/л под Истрой",
+        "category": "разное",
+        "description": "Заброшенный пионерский лагерь.",
+        "full_address": "Буньково, муниципальный округ Истра, Московская область",
+        "latitude": 55.8907,
+        "longitude": 36.8257
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Заброшенный п/л под Истрой — Urban3P",
+            "url": "https://urban3p.ru/object1593/",
+            "snippet": ""
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://urban3p.ru/object1593/",
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "test_named_airfield_source_matches_within_large_site_bounds-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_named_airfield_source_matches_within_large_site_bounds"
+      },
+      "place": {
+        "name": "Аэродром ермолино",
+        "category": "разное",
+        "full_address": "Ермолино, Боровский муниципальный округ, Калужская область",
+        "latitude": 55.220799,
+        "longitude": 36.606617
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Ермолино (аэродром)",
+            "url": "https://ru.wikipedia.org/wiki/Ермолино_(аэродром)",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "ru.wikipedia.org:/wiki/Ермолино_(аэродром)",
+              "title": "Ермолино (аэродром)",
+              "text": "Ермолино — военный аэродром совместного базирования, расположен в городе Ермолино.",
+              "latitude": 57.0,
+              "longitude": 36.609792
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://ru.wikipedia.org/wiki/Ермолино_(аэродром)",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_pdrc_abbreviation_matches_same_site_wikimapia_object-2",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_pdrc_abbreviation_matches_same_site_wikimapia_object"
+      },
+      "place": {
+        "name": "Пдрц",
+        "category": "разное",
+        "description": "Здесь находились КВ-передатчики, подключенные к антеннам РГД.",
+        "full_address": "городской округ Солнечногорск, Московская область",
+        "latitude": 56.082651,
+        "longitude": 37.089576
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Техническое здание ПДРЦ №1 - Wikimapia",
+            "url": "https://wikimapia.org/5129849/ru/Техническое-здание-ПДРЦ-№1",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "wikimapia.org:5129849",
+              "title": "Техническое здание ПДРЦ №1",
+              "latitude": 57.0,
+              "longitude": 37.0896894
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://wikimapia.org/5129849/ru/Техническое-здание-ПДРЦ-№1",
+          "status": "rejected"
+        }
+      ]
+    },
+    {
+      "id": "test_reference_identity_is_not_url_prefix_or_engine_label-3",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_reference_identity_is_not_url_prefix_or_engine_label"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище гражданской обороны (ru)",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище\nhttp://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Убежище",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "engine": "description"
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "unconfirmed"
+        }
+      ]
+    },
+    {
+      "id": "test_coordinates_require_name_type_and_precision-3",
+      "origin": {
+        "file": "api/tests/test_osint_verification.py",
+        "test": "test_coordinates_require_name_type_and_precision"
+      },
+      "place": {
+        "id": 1,
+        "name": "Убежище завода АЗЛК",
+        "full_address": "улица Юлиана Семёнова, дом 6, Москва",
+        "latitude": 55.64085,
+        "longitude": 37.39277,
+        "description": "http://wikimapia.org/38437817/ru/Убежище"
+      },
+      "report": {
+        "source_candidates": [
+          {
+            "title": "Больница АЗЛК",
+            "url": "https://example.org/object",
+            "snippet": "",
+            "page_identity": {
+              "source_key": "example.org:/object",
+              "latitude": 55.64085,
+              "longitude": 37.39277
+            }
+          }
+        ]
+      },
+      "labels": [
+        {
+          "url": "https://example.org/object",
+          "status": "rejected"
+        }
+      ]
+    }
+  ]
+}

@@ -27,6 +27,7 @@ from .osint_identity import verify_report, verify_source, source_key
 from .osint_evidence import EvidenceBudget, enrich_candidates, wikipedia_photos_for_sources
 from .osint_sources import DISCOVERY_SCOPES, MIN_CONFIRMED_SOURCES
 from .report_runtime import ReportRuntime
+from .osint_diagnostics import with_verification_diagnostics
 from infrastructure.search.semantic_ranking import rank_candidates
 from .osint_assess import assess_osint_items
 from .wikimapia import direct_photos, is_object_url
@@ -1553,6 +1554,8 @@ def _enrich_search_results(place, semantic_url, batches, photos, references, *, 
     pool = _merge_round_robin(
         [diverse_sources, _sources_from_photos(photos)], 'url', _MAX_RESULTS * 3,
     )
+    if runtime is not None:
+        runtime.pipeline.selected(pool)
     if semantic_url and pool:
         runtime = runtime or ReportRuntime()
         pool = runtime.run('ranking', rank_candidates, semantic_url, place, pool,
@@ -1620,10 +1623,13 @@ def _build_osint_report(
     # Both passes share the existing soft discovery deadline. Time spent
     # verifying the first pass also reduces the budget available for expansion.
     deadline = min(runtime.deadline, time.monotonic() + _SEARCH_DEADLINE)
-    evidence_budget = EvidenceBudget(deadline=deadline)
+    evidence_budget = EvidenceBudget(deadline=deadline, page_events=runtime.pipeline.page_events)
+    search_started = time.monotonic()
     general_batches, image_batches, search_diagnostics = _search_many(
         url, origin, queries, image_queries, timeout=min(_SEARCH_DEADLINE, runtime.remaining),
     )
+    runtime.pipeline.retrieved(general_batches, image_batches, pass_number=1,
+                               elapsed_ms=(time.monotonic() - search_started) * 1000)
 
     references = [link['url'] for link in description_links]
     photo_candidates = _merge_round_robin(image_batches, 'image_url', _MAX_PHOTOS * 2)
@@ -1656,9 +1662,12 @@ def _build_osint_report(
         elif not extra_queries:
             search_diagnostics['expansion_reason'] = 'no_queries'
         else:
+            search_started = time.monotonic()
             extra_batches, _, extra_diagnostics = _search_many(
                 url, origin, extra_queries, [], pages=pages, timeout=remaining, pass_number=2,
             )
+            runtime.pipeline.retrieved(extra_batches, [], pass_number=2,
+                                       elapsed_ms=(time.monotonic() - search_started) * 1000)
             queries.extend(extra_queries)
             for key in ('requested', 'successful', 'failed_or_timed_out', 'pending_at_deadline'):
                 search_diagnostics[key] += extra_diagnostics[key]
@@ -2001,7 +2010,7 @@ def _verify_report(payload: dict, place: dict) -> dict:
         item['verification_status'] == 'probable' for item in report['items'])
     # Critically: unverified search hits must NOT affect guard/status scoring.
     report['assessment'] = assess_osint_items(accepted)
-    return report
+    return with_verification_diagnostics(report)
 
 
 def build_osint_report(
@@ -2165,7 +2174,8 @@ def get_or_build_osint_report(
         if missing_identity and time.time() - stored.get('wikimapia_identity_checked_at', 0) >= 300:
             references = [link['url'] for link in links_from_description(str(place.get('description') or ''))]
             recovered_sources = enrich_candidates(place, missing_identity, references,
-                                                   budget=EvidenceBudget(deadline=runtime.deadline))
+                                                   budget=EvidenceBudget(deadline=runtime.deadline,
+                                                                         page_events=runtime.pipeline.page_events))
             filtered['items'] = recovered_sources + filtered['items']
             filtered = _refilter_report(filtered, place)
             filtered['wikimapia_identity_checked_at'] = time.time()

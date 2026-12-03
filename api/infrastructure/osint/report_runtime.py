@@ -7,6 +7,8 @@ import logging
 import time
 
 from domain.rules import DomainError
+from .osint_diagnostics import PipelineDiagnostics
+from .osint_identity import source_key
 
 REPORT_SECONDS = 26.0
 _STAGES = ThreadPoolExecutor(max_workers=8, thread_name_prefix='osint-stage')
@@ -18,21 +20,27 @@ _log = logging.getLogger(__name__)
 
 class ReportRuntime:
     def __init__(self, seconds=REPORT_SECONDS, on_update=None):
-        self.deadline = time.monotonic() + seconds
+        self.started = time.monotonic()
+        self.deadline = self.started + seconds
         self.cancelled = Event()
         self.on_update = on_update
         self.incomplete = set()
+        self.pipeline = PipelineDiagnostics()
+        self.stage_timings = []
 
     @property
     def remaining(self):
         return 0.0 if self.cancelled.is_set() else max(0.0, self.deadline - time.monotonic())
 
     def run(self, stage, function, *args, default=None, max_seconds=None, **kwargs):
+        started = time.monotonic()
         timeout = self.remaining
         if max_seconds is not None:
             timeout = min(timeout, max_seconds)
         if timeout <= 0 or not _STAGE_SLOTS.acquire(blocking=False):
             self.incomplete.add(stage)
+            self.stage_timings.append({'stage': stage, 'status': 'skipped', 'elapsed_ms': 0,
+                                       'reason': 'deadline' if timeout <= 0 else 'capacity'})
             return default
         try:
             # Late workers may update their own caches, never published snapshots.
@@ -41,17 +49,39 @@ class ReportRuntime:
             _STAGE_SLOTS.release()
             raise
         future.add_done_callback(lambda _: _STAGE_SLOTS.release())
+        status = 'ok'
         try:
             return future.result(timeout=timeout)
         except TimeoutError:
+            status = 'timeout'
             future.cancel()
         except Exception:
+            status = 'error'
             _log.warning('OSINT stage failed: %s', stage, exc_info=True)
+        finally:
+            self.stage_timings.append({'stage': stage, 'status': status,
+                                       'elapsed_ms': round((time.monotonic() - started) * 1000, 2)})
         self.incomplete.add(stage)
         return default
 
     def annotate(self, report):
         result = dict(report)
+        diagnostics = deepcopy(report.get('pipeline_diagnostics') or {'version': 1})
+        snapshot = self.pipeline.snapshot()
+        if self.pipeline.passes:
+            diagnostics['retrieval'] = snapshot['retrieval']
+            if report.get('verification'):
+                audited = {source_key(row['candidate'].get('url'))
+                           for row in report['verification'].get('sources', [])}
+                diagnostics.setdefault('verification', {}).setdefault('sources', {})['selected_not_evaluated'] = len(
+                    self.pipeline.selected_keys - audited)
+        if self.pipeline.page_events or self.pipeline.passes:
+            diagnostics['pages'] = snapshot['pages']
+        diagnostics['request'] = {
+            'elapsed_ms': round((time.monotonic() - self.started) * 1000, 2),
+            'stages': deepcopy(self.stage_timings),
+        }
+        result['pipeline_diagnostics'] = diagnostics
         if self.remaining <= 0:
             self.incomplete.add('deadline')
         if self.incomplete:
@@ -76,7 +106,13 @@ def report_events(operation, *, runtime=None):
     def work():
         try:
             report = operation(runtime)
-            updates.put({'type': 'complete', 'report': runtime.annotate(report)})
+            report = runtime.annotate(report)
+            counts = report.get('pipeline_diagnostics', {}).get('verification', {}).get('sources', {})
+            _log.info('OSINT report place=%s cached=%s partial=%s elapsed_ms=%s accepted=%s rejected=%s unconfirmed=%s',
+                      report.get('place_id'), report.get('cached'), bool(report.get('partial')),
+                      report['pipeline_diagnostics']['request']['elapsed_ms'],
+                      counts.get('accepted'), counts.get('rejected'), counts.get('unconfirmed'))
+            updates.put({'type': 'complete', 'report': report})
         except DomainError as exc:
             updates.put({'type': 'error', 'status': exc.status, 'detail': exc.message})
         except Exception:

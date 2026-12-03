@@ -1,0 +1,1492 @@
+{
+  "version": 1,
+  "mode": "replay",
+  "timing_scope": "verification_only",
+  "dataset_sha256": "ed2c8b7e6b516702570588f16a88f0b1b7fad2ec79087ec5b6d5cc007f934e8f",
+  "dataset_description": "32 контрольных сценария из тестов идентификации. Ожидания взяты из assert, а не из текущих ответов алгоритма. Данные включают искусственные URL и не являются проверенной выборкой реальных объектов.",
+  "summary": {
+    "true_positive": 9,
+    "false_positive": 1,
+    "false_negative": 4,
+    "labeled": 32,
+    "correct_status": 21,
+    "confirmed": 10,
+    "unlabeled_confirmed": 0,
+    "cases": 32,
+    "precision_on_labeled": 0.9,
+    "recall_on_expected": 0.692308,
+    "status_accuracy": 0.65625,
+    "judged_fraction": 1.0,
+    "errors": 0,
+    "partial": 0,
+    "median_ms": 0.37,
+    "p95_ms": 0.84
+  },
+  "cases": [
+    {
+      "id": "test_reference_identity_is_not_url_prefix_or_engine_label-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 3.285,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_generic_type_and_city_are_not_identity-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.713,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 1,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {
+                "Недостаточно данных для привязки к конкретному объекту": 1
+              }
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_full_address_normalization_and_missing_house-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [
+        "example.org:/object"
+      ],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "accepted",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.379,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_coordinates_require_name_type_and_precision-1",
+      "name": "Убежище завода АЗЛК",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.495,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_pushkino_church_yandex_address_and_wikimapia_name_variants_confirm_photos-1",
+      "name": "Церковь Спаса Нерукотворного образа. Пушкино (Клязьма)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.84,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Координаты источника дальше 1,5 км от объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_townhouse_conflict_and_historical_article-1",
+      "name": "Рождествено",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.268,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Жилая застройка вместо искомого объекта": 1,
+                "Не совпадает тип объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_primary_page_does_not_read_publisher_sidebar_or_other_graph_objects-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [
+        "example.org:/object"
+      ],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "accepted",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.447,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_numeric_identity_does_not_confuse_dates_or_partial_numbers-1",
+      "name": "СПТУ-23",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.291,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Не совпадает номер объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_numbered_radio_center_match_survives_offset_source_coordinates-1",
+      "name": "Радиоцентр № 9",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.405,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_generic_factory_matches_exact_named_neighborhood_but_not_city_only-1",
+      "name": "Небольшой заброшенный завод",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [
+        "urban3p.ru:28395"
+      ],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "urban3p.ru:28395",
+          "expected": "accepted",
+          "actual": "unconfirmed"
+        }
+      ],
+      "elapsed_ms": 0.667,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 1,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {
+                "Недостаточно данных для привязки к конкретному объекту": 1
+              }
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_page_metadata_cannot_be_borrowed_from_another_url-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/other",
+          "expected": "unconfirmed",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.37,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_region_and_city_conflicts_override_same_street_and_house-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.28,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_street_and_house_without_settlement_are_insufficient-1",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "unconfirmed",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.372,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_camp_real_map_offset_and_structured_district_address-1",
+      "name": "Пионерлагерь «Голубой Факел»",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.552,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_exact_abbreviated_camp_title_matches_without_manual_reference-1",
+      "name": "Заброшенный п/л под Истрой",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.623,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_named_airfield_source_matches_within_large_site_bounds-1",
+      "name": "Аэродром ермолино",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.5,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_pdrc_abbreviation_matches_same_site_wikimapia_object-1",
+      "name": "Пдрц",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.323,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_reference_identity_is_not_url_prefix_or_engine_label-2",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "wikimapia.org:384378170",
+          "expected": "unconfirmed",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.369,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_generic_type_and_city_are_not_identity-2",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "unconfirmed",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.37,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_full_address_normalization_and_missing_house-2",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "unconfirmed",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.365,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_coordinates_require_name_type_and_precision-2",
+      "name": "Убежище завода АЗЛК",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.258,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Координаты источника дальше 1,5 км от объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_townhouse_conflict_and_historical_article-2",
+      "name": "Рождествено",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.306,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_numeric_identity_does_not_confuse_dates_or_partial_numbers-2",
+      "name": "СПТУ-23",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 1,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [
+        "example.org:/object"
+      ],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "accepted",
+          "actual": "unconfirmed"
+        }
+      ],
+      "elapsed_ms": 0.234,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 1,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {
+                "Недостаточно данных для привязки к конкретному объекту": 1
+              }
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_numbered_radio_center_match_survives_offset_source_coordinates-2",
+      "name": "Радиоцентр № 9",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.3,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 1,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {
+                "Недостаточно данных для привязки к конкретному объекту": 1
+              }
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_generic_factory_matches_exact_named_neighborhood_but_not_city_only-2",
+      "name": "Небольшой заброшенный завод",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.388,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 1,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {
+                "Недостаточно данных для привязки к конкретному объекту": 1
+              }
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_region_and_city_conflicts_override_same_street_and_house-2",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.266,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_camp_real_map_offset_and_structured_district_address-2",
+      "name": "Пионерлагерь «Голубой Факел»",
+      "true_positive": 0,
+      "false_positive": 1,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [
+        "yandex_maps:170329852852"
+      ],
+      "status_mismatches": [
+        {
+          "source_key": "yandex_maps:170329852852",
+          "expected": "unconfirmed",
+          "actual": "accepted"
+        }
+      ],
+      "elapsed_ms": 0.421,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_exact_abbreviated_camp_title_matches_without_manual_reference-2",
+      "name": "Заброшенный п/л под Истрой",
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 1,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.466,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 1,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_named_airfield_source_matches_within_large_site_bounds-2",
+      "name": "Аэродром ермолино",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.25,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Координаты источника дальше 1,5 км от объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_pdrc_abbreviation_matches_same_site_wikimapia_object-2",
+      "name": "Пдрц",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.206,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Координаты источника дальше 1,5 км от объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_reference_identity_is_not_url_prefix_or_engine_label-3",
+      "name": "Убежище гражданской обороны (ru)",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 0,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [
+        {
+          "source_key": "example.org:/object",
+          "expected": "unconfirmed",
+          "actual": "rejected"
+        }
+      ],
+      "elapsed_ms": 0.37,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Общая страница, служебный материал или неподходящий источник": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "test_coordinates_require_name_type_and_precision-3",
+      "name": "Убежище завода АЗЛК",
+      "true_positive": 0,
+      "false_positive": 0,
+      "false_negative": 0,
+      "labeled": 1,
+      "correct_status": 1,
+      "confirmed": 0,
+      "unlabeled_confirmed": 0,
+      "missing_expected": [],
+      "unexpected_confirmed": [],
+      "status_mismatches": [],
+      "elapsed_ms": 0.258,
+      "partial": false,
+      "error": null,
+      "pipeline_diagnostics": {
+        "version": 1,
+        "verification": {
+          "sources": {
+            "evaluated": 1,
+            "accepted": 0,
+            "rejected": 1,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {
+                "Не совпадает тип объекта": 1
+              },
+              "unconfirmed": {}
+            }
+          },
+          "photos": {
+            "evaluated": 0,
+            "accepted": 0,
+            "rejected": 0,
+            "unconfirmed": 0,
+            "reasons": {
+              "rejected": {},
+              "unconfirmed": {}
+            }
+          }
+        }
+      }
+    }
+  ]
+}

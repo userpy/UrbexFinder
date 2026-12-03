@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from contextvars import ContextVar
 from html import unescape
 import logging
 import re
@@ -18,6 +19,18 @@ _lock = Lock()
 _log = logging.getLogger(__name__)
 _EVIDENCE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='urbex-evidence')
 _BATCH_SIZE = 4
+_FETCH_TRACE = ContextVar('osint_fetch_trace', default=None)
+
+
+def _observed_fetch(url):
+    trace = {}
+    token = _FETCH_TRACE.set(trace)
+    started = monotonic()
+    try:
+        identity = _fetch(url)
+        return identity, dict(trace, elapsed_ms=round((monotonic() - started) * 1000, 2))
+    finally:
+        _FETCH_TRACE.reset(token)
 
 
 @dataclass
@@ -28,22 +41,31 @@ class EvidenceBudget:
     deadline: float | None = None
     attempted_keys: set[str] = field(default_factory=set)
     accepted_keys: set[str] = field(default_factory=set)
+    page_events: list[dict] = field(default_factory=list)
 
 
 def _fetch(url):
     # Exact allowlist, no redirects/credentials/ports: arbitrary search results
     # cannot make this fetcher follow a redirect into the internal network.
+    trace = _FETCH_TRACE.get()
+    trace = trace if trace is not None else {}
     if not evidence_url_allowed(url):
+        trace['transport'] = 'unsupported'
         return None
     parsed = urlparse(url)
     key = source_key(url)
     with _lock:
         cached = _cache.get(key)
-        if cached and cached[0] > monotonic(): return cached[1]
+        if cached and cached[0] > monotonic():
+            trace['transport'] = 'cache'
+            return cached[1]
     evidence = None
     from .wikimapia import is_object_url, fetch_html
     if is_object_url(url):
+        trace['transport'] = 'wikimapia'
         html = fetch_html(url)
+        if not html:
+            trace['error'] = 'page_unavailable'
         evidence = extract_page_identity(html, url) if html else None
         with _lock:
             _cache[key] = (monotonic() + (900 if evidence else 60), evidence)
@@ -51,25 +73,34 @@ def _fetch(url):
             while len(_cache) > 128: _cache.popitem(last=False)
         return evidence
     if parsed.hostname.removeprefix('www.') in {'ru.wikipedia.org', 'en.wikipedia.org'}:
+        trace['transport'] = 'wikipedia_api'
         evidence = _fetch_wikipedia(url)
+        if evidence is None:
+            trace['error'] = 'page_unavailable'
         with _lock:
             _cache[key] = (monotonic() + (900 if evidence else 60), evidence)
             _cache.move_to_end(key)
             while len(_cache) > 128: _cache.popitem(last=False)
         return evidence
     try:
+        trace['transport'] = 'http'
         with httpx.Client(timeout=httpx.Timeout(3, connect=2), follow_redirects=False) as client:
             with client.stream('GET', url) as response:
+                trace['http_status'] = response.status_code
                 if response.status_code == 200 and 'text/html' in response.headers.get('content-type', ''):
                     body = bytearray()
                     started = monotonic()
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
-                        if len(body) > 1_000_000 or monotonic() - started > 3: break
+                        if len(body) > 1_000_000 or monotonic() - started > 3:
+                            trace['error'] = 'body_limit'
+                            break
                     else:
                         evidence = extract_page_identity(body.decode(response.encoding or 'utf-8', errors='replace'), url)
-    except (httpx.HTTPError, ValueError, UnicodeError):
-        pass
+                else:
+                    trace['error'] = 'http_status' if response.status_code != 200 else 'not_html'
+    except (httpx.HTTPError, ValueError, UnicodeError) as exc:
+        trace['error'] = type(exc).__name__
     with _lock:
         _cache[key] = (monotonic() + (900 if evidence else 60), evidence)
         _cache.move_to_end(key)
@@ -269,18 +300,29 @@ def enrich_candidates(place, candidates, reference_urls, *, budget: EvidenceBudg
             queue = [key for key in queue if key not in batch]
             budget.remaining_pages -= len(batch)
             budget.attempted_keys.update(batch)
-            futures = {_EVIDENCE_POOL.submit(_fetch, pending[key][0]['url']): key for key in batch}
+            batch_started = monotonic()
+            futures = {_EVIDENCE_POOL.submit(_observed_fetch, pending[key][0]['url']): key for key in batch}
             done, unfinished = wait(futures, timeout=max(0.0, deadline - monotonic()))
+            elapsed_ms = round((monotonic() - batch_started) * 1000, 2)
             for future in unfinished:
-                future.cancel()
+                cancelled = future.cancel()
+                budget.page_events.append({'source_key': futures[future],
+                                           'status': 'cancelled' if cancelled else 'timeout',
+                                           'elapsed_ms': elapsed_ms})
             for future in done:
                 key = futures[future]
                 try:
-                    evidence = future.result()
+                    evidence, fetch_details = future.result()
                 except Exception:
+                    budget.page_events.append({'source_key': key, 'status': 'error', 'elapsed_ms': elapsed_ms})
                     _log.warning('OSINT page verification failed for %s', key, exc_info=True)
                     continue
-                if isinstance(evidence, dict) and evidence.get('source_key') == key:
+                found = isinstance(evidence, dict) and evidence.get('source_key') == key
+                budget.page_events.append({'source_key': key,
+                                           'status': 'identity_found' if found else 'no_identity',
+                                           'elapsed_ms': fetch_details.pop('elapsed_ms'),
+                                           'fetch': fetch_details})
+                if found:
                     budget.accepted_keys.discard(key)
                     for row in pending[key]:
                         row['page_identity'] = evidence
