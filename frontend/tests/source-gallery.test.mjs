@@ -21,6 +21,17 @@ new Function("module", "exports", "require", compiled)(loaded, loaded.exports, (
 });
 const { PhotoGallery } = loaded.exports;
 
+test("Instagram photos show the source icon and original publication link", () => {
+  const html = renderToStaticMarkup(React.createElement(PhotoGallery, {
+    photos: [], name: "Завод", onDeleted: () => {},
+    sourcePhotos: [{ image_url: `/api/source-images/${"b".repeat(64)}`,
+      source_url: "https://www.instagram.com/p/AbC123/", title: "Фото · Instagram" }],
+  }));
+  assert.match(html, /Фото · Instagram/);
+  assert.match(html, /lucide-instagram/);
+  assert.match(html, /href="https:\/\/www.instagram.com\/p\/AbC123\/"/);
+});
+
 test("cache photos populate the main gallery, retain attribution and cannot be deleted as uploads", () => {
   const html = renderToStaticMarkup(React.createElement(PhotoGallery, {
     photos: [], name: "Не называя их…", canDelete: () => true, onDeleted: () => {},

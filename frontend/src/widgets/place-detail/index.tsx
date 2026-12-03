@@ -117,7 +117,7 @@ export function PlaceDetail({
   useEffect(() => {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    async function load(attempt = 0) {
+    async function load(attempt = 0, refreshAttempt = 0) {
       // Refresh in place so closing the report does not unmount loaded images.
       setSourceGallery((current) => ({
         placeId: place.id,
@@ -125,9 +125,13 @@ export function PlaceDetail({
         status: "Загружаем фото источника…",
       }));
       try {
-        const data = await api<{ items: SourcePhoto[] }>(`/places/${place.id}/source-photos`, { signal: abort.signal });
+        const data = await api<{ items: SourcePhoto[]; refreshing?: boolean }>(`/places/${place.id}/source-photos`, { signal: abort.signal });
         if (!abort.signal.aborted) {
-          setSourceGallery({ placeId: place.id, photos: data.items, status: "" });
+          setSourceGallery({ placeId: place.id, photos: data.items,
+            status: data.refreshing ? "Обновляем фото источников…" : "" });
+          if (data.refreshing && refreshAttempt < 30) {
+            timer = setTimeout(() => { void load(0, refreshAttempt + 1); }, 3_000);
+          }
         }
       } catch {
         if (abort.signal.aborted) return;
@@ -138,7 +142,7 @@ export function PlaceDetail({
           status: "Фото источника временно недоступны",
         }));
         // The API caches temporary source failures for 30 seconds.
-        if (retry) timer = setTimeout(() => { void load(attempt + 1); }, 31_000);
+        if (retry) timer = setTimeout(() => { void load(attempt + 1, refreshAttempt); }, 31_000);
       }
     }
     void load();

@@ -125,6 +125,30 @@ def test_empty_gallery_is_not_persisted_and_can_recover():
         cache.close()
 
 
+def test_snapshot_signals_refresh_and_then_exposes_added_urban3p_photos():
+    now = [0]
+    started, release = Event(), Event()
+    wiki = dict(PHOTO, engine='wikimapia', image_url='https://photos.wikimapia.org/old.jpg')
+    calls = []
+    def load(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            return [wiki]
+        started.set()
+        assert release.wait(5)
+        return [wiki, PHOTO]
+    cache = SourceGalleryCache(Storage(), load, clock=lambda: now[0])
+    try:
+        assert cache.snapshot(PLACE, None) == {'photos': [wiki], 'refreshing': False}
+        now[0] += cache.FRESH_SECONDS + 1
+        assert cache.snapshot(PLACE, None) == {'photos': [wiki], 'refreshing': True}
+        assert started.wait(1)
+    finally:
+        release.set()
+        cache.close()
+    assert cache.snapshot(PLACE, None) == {'photos': [wiki, PHOTO], 'refreshing': False}
+
+
 def test_storage_outage_does_not_hide_photos_or_break_memory_cache():
     class UnavailableStorage:
         def get(self, key):

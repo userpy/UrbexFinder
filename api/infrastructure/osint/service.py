@@ -25,6 +25,7 @@ from domain.rules import DomainError
 from .osint_profile import build_place_profile, search_text as _qg_clean
 from .osint_identity import verify_report, verify_source, source_key
 from .osint_evidence import EvidenceBudget, enrich_candidates, wikipedia_photos_for_sources
+from .instagram import instagram_photos_for_links, post_url as instagram_post_url
 from .osint_sources import DISCOVERY_SCOPES, MIN_CONFIRMED_SOURCES
 from .report_runtime import ReportRuntime
 from .osint_diagnostics import with_verification_diagnostics
@@ -1985,6 +1986,12 @@ def _verify_report(payload: dict, place: dict) -> dict:
     # Preserve evidence integrity: probable links are displayed, NOT verified.
     accepted = [dict(item, verification_status='accepted', verified=True)
                 for item in (report.get('items') or [])]
+    for item in accepted:
+        identity = item.get('page_identity') or {}
+        if (source_key(item.get('url')).startswith('urban3p.ru:')
+                and identity.get('source_key') == source_key(item.get('url'))
+                and identity.get('text')):
+            item['snippet'] = identity['text'][:600]
     report['confirmed_items'] = accepted
     report['confirmed_total'] = len(accepted)
     accepted_keys = {source_key(item.get('url')) for item in accepted}
@@ -2194,6 +2201,17 @@ def get_or_build_osint_report(
                 [tuple(recovered), tuple(filtered['photos'])], 'image_url', _MAX_PHOTOS,
             )
             filtered['photos_total'] = len(filtered['photos'])
+            return persist(_verify_report(filtered, place))
+        instagram_parents = {source_key(photo.get('source_url')) for photo in filtered['photos']
+                             if photo.get('engine') == 'instagram'}
+        missing_instagram = [link for link in links_from_description(str(place.get('description') or ''))
+                             if instagram_post_url(link['url'])
+                             and source_key(link['url']) not in instagram_parents]
+        if missing_instagram and time.time() - stored.get('instagram_photos_checked_at', 0) >= 300:
+            recovered = runtime.run('instagram_photos', instagram_photos_for_links,
+                                    missing_instagram, _MAX_PHOTOS, default=[])
+            filtered['instagram_photos_checked_at'] = time.time()
+            filtered['photos'] = _merge([tuple(recovered), tuple(filtered['photos'])], 'image_url', _MAX_PHOTOS)
             return persist(_verify_report(filtered, place))
         vk_parents = {source_key(photo.get('source_url')) for photo in filtered['photos']
                       if photo.get('engine') == 'vk'}

@@ -88,6 +88,19 @@ test("sources appear before photos arrive", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Обновить отчёт" })).toBeVisible();
 });
 
+test("Instagram badges identify sources and photos and link to the original post", async ({ page }) => {
+  const url = "https://www.instagram.com/p/AbC123/";
+  const data = report("Публикация Instagram", [{ ...photo("c"), source_url: url, title: "Фото · Instagram" }]);
+  data.items[0].url = url;
+  await emit(page, { type: "complete", report: data });
+  await expect(page.locator(".osint-source-badge.is-instagram .lucide-instagram")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Публикация Instagram", exact: true })).toHaveAttribute("href", url);
+  await page.getByRole("tab", { name: /Фото и Видео/ }).click();
+  await expect(page.locator(".osint-source-badge.is-instagram")).toHaveText("Instagram");
+  await expect(page.locator(".osint-source-badge.is-instagram .lucide-instagram")).toBeVisible();
+  await expect(page.locator(".osint-photo-source")).toHaveAttribute("href", url);
+});
+
 test("failed refresh retains previous sources and photos", async ({ page }) => {
   await emit(page, { type: "complete", report: report() });
   await page.getByRole("tab", { name: /Фото и Видео/ }).click();

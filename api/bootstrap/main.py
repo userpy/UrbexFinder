@@ -102,6 +102,14 @@ def create_app(config=None, storage=None):
         app.state.source_gallery_cache.photos(place, load_osint_report(app.state.engine, place['id'])), place,
     ))
 
+    def source_photo_result(place):
+        snapshot = app.state.source_gallery_cache.snapshot(
+            place, load_osint_report(app.state.engine, place['id']))
+        photos = app.state.external_images.photos(gallery_source_links(snapshot['photos'], place))
+        return {'items': photos, 'total': len(photos), 'refreshing': snapshot['refreshing']}
+
+    app.state.source_photo_result = source_photo_result
+
     def cache_report(report, place):
         photos = app.state.external_images.photos(gallery_source_links(report.get('photos', []), place))
         return dict(report, photos=photos, photos_total=len(photos))

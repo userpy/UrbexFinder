@@ -6,6 +6,7 @@ import re
 from urllib.parse import quote, unquote, urlencode, urljoin, urlparse
 import httpx
 from .vk_album import parse_vk_album
+from .instagram import post_url as instagram_post_url, instagram_photos_for_links, HOSTS as INSTAGRAM_HOSTS
 from .yandex_gallery import org_gallery
 from .osint_identity import source_key
 from .osint_identity import primary_gallery
@@ -214,10 +215,10 @@ def links_from_description(description: str) -> list[dict]:
         url = _http_url(raw)
         if not url:
             continue
-        url = wikimapia_object_url(url) or url
+        url = instagram_post_url(url) or wikimapia_object_url(url) or url
         if match.group(1) is None:
             label = url
-        key = url.rstrip('/').casefold()
+        key = source_key(url) if instagram_post_url(url) else url.rstrip('/').casefold()
         if key in seen:
             continue
         seen.add(key)
@@ -228,6 +229,7 @@ def links_from_description(description: str) -> list[dict]:
             'engine': 'description',
             'category': (
                 'vk' if _is_vk_url(url)
+                else 'instagram' if instagram_post_url(url)
                 else 'dzen' if _is_dzen_url(url)
                 else 'yandex_maps' if _is_ymaps_url(url)
                 else 'urban3p' if _is_urban3p_url(url)
@@ -1565,6 +1567,7 @@ def _urban3p_photos_from_object(
         images = _urban3p_cover_urls(oid)
     elif need:
         images = images[: max(need, _MAX_URBAN3P_PHOTOS)]
+    first_photo = len(photos)
     _urban3p_append_photos(
         photos,
         images=images,
@@ -1574,6 +1577,12 @@ def _urban3p_photos_from_object(
         limit=limit,
         score=12.5,
     )
+    if html:
+        identity, _, _ = parse_page(html, page_url, source_key)
+        for photo in photos[first_photo:]:
+            photo['page_identity'] = identity
+            photo['gallery_scope'] = 'primary'
+            photo['gallery_source_key'] = source_key(page_url)
 
 
 def _urban3p_photos_from_blog(
@@ -1979,6 +1988,7 @@ def rutube_photos_for_links(
 def _is_specialized_photo_url(url: str) -> bool:
     return (
         _is_vk_url(url)
+        or (urlparse(url).hostname or '').lower() in INSTAGRAM_HOSTS
         or _is_dzen_url(url)
         or _is_urban3p_url(url)
         or _is_ymaps_url(url)
@@ -2202,6 +2212,7 @@ def site_photos_for_links(
     buckets = [
         wikimapia_photos_for_links(links, family_limit),
         vk_photos_for_links(vk_token, links, family_limit),
+        instagram_photos_for_links(links, family_limit),
         urban3p_photos_for_links(links, family_limit),
         swalker_photos_for_links(links, family_limit),
         youtube_photos_for_links(links, family_limit),

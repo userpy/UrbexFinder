@@ -24,6 +24,7 @@ HOSTS = frozenset({
     'planetadorog.ru', 'www.planetadorog.ru', 's3.dzeninfra.ru',
 })
 VK_IMAGE_DOMAINS = ('userapi.com', 'vkuserphoto.ru')
+INSTAGRAM_IMAGE_DOMAINS = ('cdninstagram.com', 'fbcdn.net')
 
 
 def supported(url):
@@ -31,7 +32,8 @@ def supported(url):
         p = urlparse(url)
         host = p.hostname or ''
         vk_image = p.scheme == 'https' and any(
-            host == domain or host.endswith('.' + domain) for domain in VK_IMAGE_DOMAINS
+            host == domain or host.endswith('.' + domain)
+            for domain in VK_IMAGE_DOMAINS + INSTAGRAM_IMAGE_DOMAINS
         )
         return (p.scheme in {'http', 'https'} and (host in HOSTS or vk_image)
                 and not p.username and not p.password and p.port in {None, 80, 443})

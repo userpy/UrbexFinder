@@ -35,23 +35,15 @@ services:
       retries: 30
     restart: unless-stopped
   storage-init:
-    build: &id001
+    build:
       context: .
       dockerfile: api/Dockerfile
+    env_file:
+    - ./.env
     environment:
-      URBEX_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       URBEX_ORIGIN: ${URBEX_PROD_ORIGIN:-https://localhost}
       URBEX_SECURE_COOKIE: 'true'
       URBEX_ENVIRONMENT: production
-      URBEX_S3_ENDPOINT: http://minio:9000
-      URBEX_S3_ACCESS_KEY: ${URBEX_S3_ACCESS_KEY:-local-minio}
-      URBEX_S3_SECRET_KEY: ${URBEX_S3_SECRET_KEY:-local-minio-change-me}
-      URBEX_S3_BUCKET: urbex-private
-      URBEX_ELASTICSEARCH_URL: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      URBEX_ELASTICSEARCH_INDEX: ${URBEX_ELASTICSEARCH_INDEX:-urbex_places_v1}
-      URBEX_ELASTICSEARCH_USER: ${URBEX_ELASTICSEARCH_USER:-elastic}
-      URBEX_ELASTICSEARCH_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:-}
-      URBEX_TELEGRAM_BOT_TOKEN: ${URBEX_TELEGRAM_BOT_TOKEN:-${TOKEN:-}}
     command:
     - python
     - -m
@@ -61,25 +53,15 @@ services:
       minio:
         condition: service_healthy
   api:
-    build: *id001
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    env_file:
+    - ./.env
     environment:
-      URBEX_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       URBEX_ORIGIN: ${URBEX_PROD_ORIGIN:-https://localhost}
       URBEX_SECURE_COOKIE: 'true'
       URBEX_ENVIRONMENT: production
-      URBEX_S3_ENDPOINT: http://minio:9000
-      URBEX_S3_ACCESS_KEY: ${URBEX_S3_ACCESS_KEY:-local-minio}
-      URBEX_S3_SECRET_KEY: ${URBEX_S3_SECRET_KEY:-local-minio-change-me}
-      URBEX_S3_BUCKET: urbex-private
-      URBEX_ELASTICSEARCH_URL: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      URBEX_ELASTICSEARCH_INDEX: ${URBEX_ELASTICSEARCH_INDEX:-urbex_places_v1}
-      URBEX_ELASTICSEARCH_USER: ${URBEX_ELASTICSEARCH_USER:-elastic}
-      URBEX_ELASTICSEARCH_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:-}
-      URBEX_TELEGRAM_BOT_TOKEN: ${URBEX_TELEGRAM_BOT_TOKEN:-${TOKEN:-}}
-      URBEX_GEOCODER_URL: ${URBEX_GEOCODER_URL:-}
-      URBEX_SEARXNG_URL: ${URBEX_SEARXNG_URL:-http://searxng:8080}
-      URBEX_SEMANTIC_URL: http://semantic:8100
-      URBEX_TELEGRAM_BOT_USERNAME: ${URBEX_TELEGRAM_BOT_USERNAME:-}
     ports:
     - 127.0.0.1:58000:8000
     depends_on:
@@ -147,10 +129,10 @@ services:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_MAP_STYLE_URL: ${NEXT_PUBLIC_MAP_STYLE_URL:-}
+        NEXT_PUBLIC_MAP_STYLE_URL: ${NEXT_PUBLIC_MAP_STYLE_URL}
     environment:
-      API_INTERNAL_URL: http://api:8000
-      EXPORT_PUBLIC_ORIGIN: ${URBEX_PROD_ORIGIN:-https://localhost}
+      API_INTERNAL_URL: ${DOCKER_API_INTERNAL_URL}
+      EXPORT_PUBLIC_ORIGIN: ${URBEX_PROD_ORIGIN}
     ports:
     - 0.0.0.0:80:3100
     depends_on:
@@ -196,21 +178,6 @@ services:
       options:
         max-size: 10m
         max-file: '3'
-    environment:
-      URBEX_S3_ENDPOINT: ${URBEX_S3_ENDPOINT:-http://minio:9000}
-      URBEX_S3_ACCESS_KEY: ${URBEX_S3_ACCESS_KEY:-local-minio}
-      URBEX_S3_SECRET_KEY: ${URBEX_S3_SECRET_KEY:-local-minio-change-me}
-      URBEX_S3_BUCKET: ${URBEX_S3_BUCKET:-urbex-private}
-      ELASTICSEARCH_HOST: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      ELASTIC_URL: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      ELASTICSEARCH_USER: ${URBEX_ELASTICSEARCH_USER:-elastic}
-      ELASTICSEARCH_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:-}
-      URBEX_ELASTICSEARCH_INDEX: ${URBEX_ELASTICSEARCH_INDEX:-urbex_places_v1}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_HOST: db
-      POSTGRES_PORT: '5432'
   places-worker:
     build:
       context: .
@@ -241,21 +208,6 @@ services:
       options:
         max-size: 10m
         max-file: '3'
-    environment:
-      URBEX_S3_ENDPOINT: ${URBEX_S3_ENDPOINT:-http://minio:9000}
-      URBEX_S3_ACCESS_KEY: ${URBEX_S3_ACCESS_KEY:-local-minio}
-      URBEX_S3_SECRET_KEY: ${URBEX_S3_SECRET_KEY:-local-minio-change-me}
-      URBEX_S3_BUCKET: ${URBEX_S3_BUCKET:-urbex-private}
-      ELASTICSEARCH_HOST: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      ELASTIC_URL: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      ELASTICSEARCH_USER: ${URBEX_ELASTICSEARCH_USER:-elastic}
-      ELASTICSEARCH_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:-}
-      URBEX_ELASTICSEARCH_INDEX: ${URBEX_ELASTICSEARCH_INDEX:-urbex_places_v1}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_HOST: db
-      POSTGRES_PORT: '5432'
     command:
     - python
     - -m
@@ -264,20 +216,12 @@ services:
     build:
       context: .
       dockerfile: api/Dockerfile
+    env_file:
+    - ./.env
     environment:
-      URBEX_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       URBEX_ORIGIN: ${URBEX_PROD_ORIGIN:-https://localhost}
       URBEX_SECURE_COOKIE: 'true'
       URBEX_ENVIRONMENT: production
-      URBEX_S3_ENDPOINT: http://minio:9000
-      URBEX_S3_ACCESS_KEY: ${URBEX_S3_ACCESS_KEY:-local-minio}
-      URBEX_S3_SECRET_KEY: ${URBEX_S3_SECRET_KEY:-local-minio-change-me}
-      URBEX_S3_BUCKET: urbex-private
-      URBEX_ELASTICSEARCH_URL: ${URBEX_ELASTICSEARCH_URL:-http://elasticsearch:9200}
-      URBEX_ELASTICSEARCH_INDEX: ${URBEX_ELASTICSEARCH_INDEX:-urbex_places_v1}
-      URBEX_ELASTICSEARCH_USER: ${URBEX_ELASTICSEARCH_USER:-elastic}
-      URBEX_ELASTICSEARCH_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:-}
-      URBEX_TELEGRAM_BOT_TOKEN: ${URBEX_TELEGRAM_BOT_TOKEN:-${TOKEN:-}}
     command:
     - python
     - -m

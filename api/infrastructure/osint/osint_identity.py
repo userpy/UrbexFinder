@@ -41,6 +41,9 @@ def source_key(url) -> str:
         if p.scheme not in {"http", "https"} or not host or p.username or p.password:
             return ""
         path = unquote(p.path).rstrip("/")
+        from .instagram import post_url
+        if instagram := post_url(url):
+            return f"instagram:{instagram.rstrip('/').split('/')[-1]}"
         if host in {"yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.uz"}:
             if m := re.match(r"^/maps/org/[^/]+/(\d+)(?:/|$)", path):
                 return f"yandex_maps:{m[1]}"
@@ -561,7 +564,7 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
     photo_choices: dict[str, dict] = {}
     reference_keys = {source_key(url) for url in reference_urls} - {""}
     gallery_engines = {"wikimapia", "geocache", "vk", "urban3p", "swalker", "web_page",
-                       "planetadorog", "caves", "urbexstalker", "dzen", "yandex_maps", "youtube", "rutube"}
+                       "planetadorog", "caves", "urbexstalker", "dzen", "yandex_maps", "youtube", "rutube", "instagram"}
     trust_order = {"rejected": 0, "unconfirmed": 1, "accepted": 2}
     for photo in photos:
         image_url = str(photo.get("image_url") or "")
@@ -592,6 +595,12 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
                 and bool(re.fullmatch(r"/p/(?:\d{2}/){4}\d{2}(?:_(?:\d+|big))?\.jpg", image_parts.path))
             )
             gallery = gallery or wikimapia_gallery or (parent in reference_keys and legacy_gallery)
+            if photo.get("engine") == "instagram":
+                from .instagram import image_url as instagram_image_url
+                gallery = (gallery and parent.startswith('instagram:')
+                           and photo.get('gallery_scope') == 'primary'
+                           and photo.get('gallery_source_key') == parent
+                           and bool(instagram_image_url(image_url)))
             if photo.get("engine") in {"web_page", "planetadorog", "caves", "urbexstalker"}:
                 gallery = gallery and (photo.get("gallery_scope") == "primary" or catalog_gallery_matches(photo))
             if gallery:

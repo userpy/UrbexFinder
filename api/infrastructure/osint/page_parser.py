@@ -74,6 +74,19 @@ def parse_page(html, url, key):
     for node in tree.css('script'):
         node.decompose()
     containers = tree.css(PRIMARY)
+    host = (urlparse(url).hostname or '').removeprefix('www.')
+    urban_object = host in {'urban3p.ru', 'urban3p.com'} and re.fullmatch(r'/object\d+(?:/gallery)?/?', urlparse(url).path)
+    if urban_object and tree.css_first('.object-main-info .object-card'):
+        containers = tree.css('.object-main-info .object-text #descContent')
+        card = tree.css_first('.object-main-info .object-card')
+        heading = card.css_first('h1')
+        if heading:
+            result['title'] = heading.text(separator=' ', strip=True)[:300]
+        location = card.css_first('.geolocation')
+        if location:
+            value = location.css_first('dd')
+            if value:
+                result['address'] = value.text(separator=' ', strip=True)[:500]
     if not containers:
         containers = tree.css('main')
     result['text'] = ' '.join(n.text(separator=' ', strip=True) for n in containers)[:4000]

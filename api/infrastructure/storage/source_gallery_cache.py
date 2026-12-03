@@ -103,3 +103,13 @@ class SourceGalleryCache:
 
     def close(self):
         self.pool.shutdown(wait=True)
+
+    def snapshot(self, place, report):
+        """Return photos and refresh status from one consistent cache snapshot."""
+        photos = self.photos(place, report)
+        key = self.key(place, report)
+        with self.lock:
+            # Refresh can finish between photos() returning and this lock.
+            entry = self.entries.get(key)
+            return {'photos': deepcopy(entry['photos'] if entry else photos),
+                    'refreshing': key in self.pending}

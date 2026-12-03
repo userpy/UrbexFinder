@@ -175,6 +175,8 @@ def osint_report(
 @router.get('/places/{id}/source-photos')
 def source_photos(id: int, request: Request, ctx: Ctx):
     place = ctx[0].places.place(id, ctx[2])
+    if result := getattr(request.app.state, 'source_photo_result', None):
+        return result(place)
     photos = request.app.state.source_photos(place)
     return {'items': photos, 'total': len(photos)}
 

@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  Instagram,
   Trash2,
 } from "lucide-react";
 import { DeletePhoto } from "./delete-photo";
@@ -29,6 +30,7 @@ export function sourcePhotoLabel(photo: SourcePhoto): string {
     if (["geocaching.su", "geocaching.ru"].includes(host)) return "Geocaching";
     if (["urban3p.ru", "urban3p.com"].includes(host)) return "Urban3P";
     if (host === "wikimapia.org") return "Wikimapia";
+    if (["instagram.com", "m.instagram.com", "instagr.am"].includes(host)) return "Instagram";
     if (host === "swalker.ru") return "Swalker";
     if (host === "planetadorog.ru") return "Планета дорог";
     if (host === "caves.ru") return "Caves";
@@ -171,6 +173,7 @@ export function PhotoGallery({
           </a>
           {"image_url" in photo && (
             <a href={photo.source_url} target="_blank" rel="noreferrer">
+              {sourcePhotoLabel(photo) === "Instagram" && <Instagram size={14} aria-hidden="true" />}
               {sourcePhotoLabel(photo)} · источник <ExternalLink size={13} />
             </a>
           )}

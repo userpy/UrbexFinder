@@ -1,5 +1,39 @@
 import { test, expect } from '@playwright/test';
 
+test('Rubin gallery adds Urban3P after the cached Wikimapia gallery refreshes', async ({ page }) => {
+  let requests = 0;
+  await page.clock.install();
+  const wiki = { image_url: '/api/source-images/' + 'a'.repeat(64),
+    source_url: 'https://wikimapia.org/20633074', title: 'Фото Wikimapia' };
+  const urban = { image_url: '/api/source-images/' + 'b'.repeat(64),
+    source_url: 'https://urban3p.ru/object27273', title: 'Фото Urban3P' };
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/places/755') return route.fulfill({ json: {
+      id: 755, name: 'Пионерский лагерь «Рубин»', latitude: 55.452506, longitude: 35.921388,
+      description: '', category_id: 1, status: 'published',
+    } });
+    if (path === '/api/places/755/source-photos') {
+      requests++;
+      return route.fulfill({ json: { items: requests === 1 ? [wiki] : [wiki, urban],
+        refreshing: requests === 1 } });
+    }
+    if (path.startsWith('/api/source-images/')) return route.fulfill({ contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
+    if (path === '/api/auth/me') return route.fulfill({ json: { user: null, csrf: null } });
+    if (path === '/api/map') return route.fulfill({ json: { type: 'FeatureCollection', features: [] } });
+    return route.fulfill({ json: { items: [], total: 0 } });
+  });
+  await page.goto('/?place=755');
+  await expect(page.locator('.gallery-total')).toHaveText('1 фото');
+  await page.clock.fastForward(3100);
+  await expect(page.locator('.gallery-total')).toHaveText('2 фото');
+  await page.getByRole('button', { name: 'Следующее фото' }).click();
+  await expect(page.locator('.gallery-caption a').filter({ hasText: 'источник' })).toHaveAttribute('href', urban.source_url);
+  await page.clock.fastForward(10000);
+  expect(requests).toBe(2);
+});
+
 test('Wikimapia preview stays visible while original fails and upgrades when it recovers', async ({ page }) => {
   const full = '/api/source-images/' + 'b'.repeat(64);
   const thumb = '/api/source-images/' + 'c'.repeat(64);

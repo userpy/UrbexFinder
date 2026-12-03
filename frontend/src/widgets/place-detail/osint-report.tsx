@@ -12,6 +12,7 @@ import {
   Video,
   Globe,
   Youtube,
+  Instagram,
   X,
 } from "lucide-react";
 import { StoredImage } from "./stored-image";
@@ -97,6 +98,7 @@ type TabId = "sources" | "photos";
 type MediaKind = "photo" | "video";
 type SourceKind =
   | "vk"
+  | "instagram"
   | "youtube"
   | "rutube"
   | "urban3p"
@@ -143,6 +145,8 @@ function sourceKindFor(item: {
   if (sourceUrl) {
     try {
       const host = new URL(sourceUrl).hostname.toLowerCase();
+      if (["instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am"].includes(host))
+        return "instagram";
       if (host === "podmoskovnye.ru" || host.endsWith(".podmoskovnye.ru"))
         return "podmoskovnye";
       if (host === "wikimapia.org" || host.endsWith(".wikimapia.org"))
@@ -162,6 +166,7 @@ function sourceKindFor(item: {
     .join(" ")
     .toLowerCase();
   if (/\bvk\b|vk\.com|vk\.ru|userapi\.com/.test(blob)) return "vk";
+  if (item.engine === "instagram") return "instagram";
   if (/youtube|youtu\.be/.test(blob)) return "youtube";
   if (/rutube/.test(blob)) return "rutube";
   if (/urban3p/.test(blob)) return "urban3p";
@@ -386,6 +391,7 @@ function PodmoskovnyeGlyph({ size = 16 }: { size?: number }) {
 function SourceGlyph({ kind }: { kind: SourceKind }) {
   if (kind === "podmoskovnye") return <PodmoskovnyeGlyph />;
   if (kind === "vk") return <VkGlyph size={12} />;
+  if (kind === "instagram") return <Instagram size={12} aria-hidden="true" />;
   if (kind === "youtube") return <Youtube size={12} aria-hidden="true" />;
   if (kind === "rutube") return <Video size={12} aria-hidden="true" />;
   if (kind === "urban3p") return <Urban3pGlyph size={12} />;
@@ -402,6 +408,7 @@ function SourceGlyph({ kind }: { kind: SourceKind }) {
 
 const SOURCE_LABELS: Record<SourceKind, string> = {
   vk: "VK",
+  instagram: "Instagram",
   youtube: "YouTube",
   rutube: "Rutube",
   urban3p: "Urban3P",
