@@ -6,6 +6,7 @@ import infrastructure.osint.photos.collection as _photos_collection
 import infrastructure.osint.photos.filtering as _photos_filtering
 import infrastructure.osint.providers.urban3p as _providers_urban3p
 import infrastructure.osint.providers.vk as _providers_vk
+import infrastructure.osint.providers.wikimapia_discovery as _wikimapia_discovery
 import infrastructure.osint.report_runtime as _report_runtime
 import infrastructure.osint.reports.assessment as _reports_assessment
 import infrastructure.osint.reports.verification as _reports_verification
@@ -68,6 +69,24 @@ def _build_osint_report(
         raise _domain_rules.DomainError('Недостаточно данных места для поиска', 422)
     image_queries = (_search_queries._image_queries_for(place) or queries[:1])[:_limits._MAX_IMAGE_QUERIES]
 
+    # Text search can miss the nearby Wikimapia object entirely (especially
+    # with imported addresses). Use the same name/coordinate-checked map
+    # discovery as the card gallery, without extra search-engine queries.
+    discovered_photos = runtime.run(
+        'wikimapia_discovery', _wikimapia_discovery.discover_photos,
+        place, '', origin, default=[], max_seconds=4,
+    ) if _sources_identity.coordinates(place) else []
+    discovered_report = _reports_verification._verify_report({
+        'place_id': place['id'], 'place_name': place.get('name'),
+        'source': 'wikimapia', 'queries': [], 'items': [],
+        'photos': discovered_photos, 'cached': False,
+    }, place)
+    discovered_photos = discovered_report['photos']
+    discovered_sources = [dict(item, score=11.0, query=item['url'])
+                          for item in _reports_verification._verified_items(discovered_report)]
+    if discovered_photos:
+        runtime.publish(discovered_report, 'photos')
+
     # Both passes share the existing soft discovery deadline. Time spent
     # verifying the first pass also reduces the budget available for expansion.
     deadline = min(runtime.deadline, _time.monotonic() + _limits._SEARCH_DEADLINE)
@@ -81,7 +100,7 @@ def _build_osint_report(
 
     references = [link['url'] for link in description_links]
     photo_candidates = _sources_merge._merge_round_robin(image_batches, 'image_url', _limits._MAX_PHOTOS * 2)
-    source_candidates = _search_ranking._enrich_search_results(
+    source_candidates = discovered_sources + _search_ranking._enrich_search_results(
         place, semantic_url, general_batches, photo_candidates, references,
         budget=evidence_budget, runtime=runtime,
     )
@@ -141,7 +160,7 @@ def _build_osint_report(
                             and not _photos_filtering._is_junk_photo(photo)]
     # Wikipedia lead photos are used only after their article passes identity
     # checks and Commons reports an open license with attribution.
-    searched_photos = _sources_evidence.wikipedia_photos_for_sources(searched, _limits._MAX_PHOTOS)
+    searched_photos = discovered_photos + _sources_evidence.wikipedia_photos_for_sources(searched, _limits._MAX_PHOTOS)
     # Description / VK wall are curated — prepend and skip geo filter.
     # Also enrich VK links found by SearXNG (same soft-fail helpers).
     vk_from_search = runtime.run('vk_sources', _providers_vk.vk_sources_for_links,
@@ -157,17 +176,30 @@ def _build_osint_report(
     snapshot = {
         'place_id': place['id'], 'place_name': place.get('name'),
         'source': 'searxng', 'queries': queries, 'image_queries': image_queries,
-        'items': merged, 'total': len(merged), 'photos': [], 'photos_total': 0,
+        'items': merged, 'total': len(merged), 'photos': searched_photos, 'photos_total': len(searched_photos),
         'source_candidates': source_candidates, 'photo_candidates': photo_candidates,
         'search_diagnostics': search_diagnostics, 'cached': False,
     }
     runtime.publish(_reports_verification._verify_report(snapshot, place), 'sources')
 
+    def merge_verified_photos(*batches):
+        # Unconfirmed thumbnails must not consume the gallery limit and push
+        # already verified photos out before the final verification pass.
+        checked = _reports_verification._verify_report(dict(
+            snapshot, photos=[photo for batch in batches for photo in batch], photo_candidates=[],
+        ), place)
+        accepted = {row['candidate']['image_url']: row['candidate']
+                    for row in checked['verification']['photos'] if row['status'] == 'accepted'}
+        return _sources_merge._merge_round_robin(
+            [[accepted[photo['image_url']] for photo in batch if photo['image_url'] in accepted]
+             for batch in batches], 'image_url', _limits._MAX_PHOTOS,
+        )
+
     def publish_photos(*batches):
         # The outer deadline returns the last published snapshot. Publish each
         # completed gallery before another provider can consume the remaining
         # budget, and recheck provenance just as for the final report.
-        photos = _sources_merge._merge_round_robin(batches, 'image_url', _limits._MAX_PHOTOS)
+        photos = merge_verified_photos(*batches)
         if photos:
             runtime.publish(_reports_verification._verify_report(
                 dict(snapshot, photos=photos, photos_total=len(photos)), place,
@@ -217,16 +249,8 @@ def _build_osint_report(
         gallery_links, limit=other_budget, vk_token=vk_token, default=[],
     ) if other_budget else []
     # Interleave Urban3P with Maps/web so one family cannot fill all slots.
-    photos = _sources_merge._merge_round_robin(
-        [
-            tuple(urban_from_search),
-            tuple(site_from_search),
-            tuple(curated_photos),
-            tuple(searched_photos),
-            tuple(verified_image_photos),
-        ],
-        'image_url',
-        _limits._MAX_PHOTOS,
+    photos = merge_verified_photos(
+        urban_from_search, site_from_search, curated_photos, searched_photos, verified_image_photos,
     )
     publish_photos(photos)
     if not merged and photos:

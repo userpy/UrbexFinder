@@ -58,25 +58,33 @@ def create_app(config=None, storage=None):
     app.state.reverse_address = lambda latitude, longitude: reverse_address(config.geocoder_url, config.origin, latitude, longitude)
     app.state.engine = create_engine(config.database_url, pool_pre_ping=True)
     app.state.urban3p_image = fetch_image
-    def osint_report_events(place, refresh=False):
+    def raw_report_events(place, refresh=False):
         def operation(runtime):
-            publish = runtime.on_update
-            runtime.on_update = lambda event: publish(dict(
-                event, report=cache_report(event['report'], place),
-            ))
             raw_report = get_or_build_osint_report(
                 app.state.engine, config.searxng_url, config.origin, place,
                 vk_token=config.vk_access_token, semantic_url=config.semantic_url,
                 refresh=refresh, runtime=runtime,
             )
             runtime.publish(raw_report, 'photos')
-            report = cache_report(raw_report, place)
             location = runtime.run('region', check_description_region,
                                    place, app.state.reverse_address, default=None, max_seconds=2)
             if location is not None:
-                report.setdefault('verification', {})['location'] = location
-            return report
+                raw_report.setdefault('verification', {})['location'] = location
+            return raw_report
         return report_events(operation)
+
+    def raw_report(place):
+        for event in raw_report_events(place):
+            if event['type'] == 'error':
+                raise DomainError(event['detail'], event['status'])
+            if event['type'] == 'complete':
+                return event['report']
+
+    def osint_report_events(place, refresh=False):
+        for event in raw_report_events(place, refresh):
+            if 'report' in event:
+                event = dict(event, report=cache_report(event['report'], place))
+            yield event
 
     def osint_report(place, refresh=False):
         for event in osint_report_events(place, refresh):
@@ -95,8 +103,9 @@ def create_app(config=None, storage=None):
         lambda place, report: source_photos(
             place, report, vk_token=config.vk_access_token,
             search_url=config.searxng_url, origin=config.origin,
+            report_loader=raw_report,
         ),
-        scope=(config.searxng_url, config.origin, bool(config.vk_access_token)),
+        scope=('shared-report-v1', config.searxng_url, config.origin, bool(config.vk_access_token)),
     )
     app.state.source_photos = lambda place: app.state.external_images.photos(gallery_source_links(
         app.state.source_gallery_cache.photos(place, load_osint_report(app.state.engine, place['id'])), place,

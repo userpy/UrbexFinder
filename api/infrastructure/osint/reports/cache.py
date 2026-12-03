@@ -8,6 +8,7 @@ import infrastructure.osint.providers.urban3p as _providers_urban3p
 import infrastructure.osint.providers.urls as _providers_urls
 import infrastructure.osint.providers.vk as _providers_vk
 import infrastructure.osint.providers.wikimapia as _providers_wikimapia
+import infrastructure.osint.providers.wikimapia_discovery as _wikimapia_discovery
 import infrastructure.osint.providers.yandex_maps as _providers_yandex_maps
 import infrastructure.osint.report_runtime as _report_runtime
 import infrastructure.osint.reports.assembly as _reports_assembly
@@ -84,6 +85,30 @@ def _get_or_build_osint_report(
     # Explicit refresh=True always performs a new search.
     if not refresh and stored is not None and (not url or not _reports_repository._report_is_stale(stored)):
         filtered = _reports_verification._refilter_report(stored, place)
+        # Older reports may contain no Wikimapia candidate at all. Recover the
+        # nearby object's gallery independently of search-engine coverage.
+        if (not any(photo.get('engine') == 'wikimapia' for photo in filtered['photos'])
+                and _sources_identity.coordinates(place)
+                and _time.time() - stored.get('wikimapia_discovery_checked_at', 0) >= 300):
+            recovered = runtime.run(
+                'wikimapia_discovery', _wikimapia_discovery.discover_photos,
+                place, '', origin, default=[], max_seconds=4,
+            )
+            filtered['wikimapia_discovery_checked_at'] = _time.time()
+            gallery = _reports_verification._verify_report({'photos': recovered}, place)
+            if gallery['photos']:
+                # Put the verified gallery parent ahead of old search audits;
+                # otherwise the 60-source verification cap can omit it.
+                filtered['items'] = _sources_merge._merge(
+                    [tuple(_reports_verification._verified_items(gallery)), tuple(filtered['items'])],
+                    'url', _limits._MAX_RESULTS,
+                )
+                filtered['photos'] = _sources_merge._merge_round_robin(
+                    [gallery['photos'], filtered['photos']], 'image_url', _limits._MAX_PHOTOS,
+                )
+                filtered = _reports_verification._verify_report(filtered, place)
+                runtime.publish(filtered, 'photos')
+                return persist(filtered)
         missing_identity = []
         for row in filtered.get('verification', {}).get('sources', []):
             candidate = row.get('candidate') or {}
@@ -188,6 +213,7 @@ def _get_or_build_osint_report(
         # Persist tightened filters so junk does not return next time.
         if (
             filtered.get('verification') != stored.get('verification')
+            or filtered.get('wikimapia_discovery_checked_at') != stored.get('wikimapia_discovery_checked_at')
             or filtered.get('wikimapia_identity_checked_at') != stored.get('wikimapia_identity_checked_at')
             or filtered.get('items') != stored.get('items')
             or filtered.get('total') != stored.get('total')

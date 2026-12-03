@@ -21,7 +21,22 @@ _lock = Lock()
 
 
 def source_photos(place: dict, saved_report: dict | None = None, *, vk_token: str = '',
-                  search_url: str = '', origin: str = '') -> list[dict]:
+                  search_url: str = '', origin: str = '', report_loader=None) -> list[dict]:
+    # The HTTP gallery and report use the same discovery, provider extraction,
+    # verification and persisted report. Opening the report first is unnecessary.
+    if report_loader is not None:
+        from infrastructure.osint.reports.verification import _refilter_report
+        try:
+            report = report_loader(place)
+        except DomainError:
+            if saved_report:
+                photos = _refilter_report(saved_report, place)['photos']
+                if photos:
+                    return photos
+            raise
+        return _refilter_report(report, place)['photos']
+
+    # Standalone/offline callers can still load explicit description galleries.
     failure = None
     try:
         photos = _linked_photos(place, saved_report, vk_token=vk_token)

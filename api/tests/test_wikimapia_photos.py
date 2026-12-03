@@ -13,6 +13,12 @@ import pytest
 from infrastructure.osint.providers.wikimapia import gallery_urls, photo_url
 
 
+@pytest.fixture(autouse=True)
+def isolate_report_map_discovery(monkeypatch):
+    import infrastructure.osint.providers.wikimapia_discovery as discovery
+    monkeypatch.setattr(discovery, 'discover_photos', lambda *args: [])
+
+
 def test_gallery_uses_only_photo_host_and_best_available_size():
     html = '''<img src="/img/logo.jpg">
       <a href="//photos.wikimapia.org/p/00/08/50/63/08_1280.jpg">

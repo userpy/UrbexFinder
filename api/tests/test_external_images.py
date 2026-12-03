@@ -31,6 +31,16 @@ class Storage:
         return self.objects[key]
 
 
+@pytest.mark.parametrize('host', [
+    'i.ytimg.com', 'pic.rutube.ru', 'swalker.org', 'www.swalker.ru',
+    'caves.ru', 'urbexstalker.com',
+])
+def test_provider_image_origins_are_supported_without_allowing_lookalikes(host):
+    assert supported(f'https://{host}/photo.jpg')
+    assert not supported(f'https://{host}.evil.test/photo.jpg')
+    assert not supported(f'https://{host}@127.0.0.1/photo.jpg')
+
+
 def test_async_copy_deduplicates_and_preserves_provenance():
     gate = Event()
     storage = Storage()

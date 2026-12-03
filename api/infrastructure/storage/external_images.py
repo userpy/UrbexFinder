@@ -22,6 +22,9 @@ HOSTS = frozenset({
     'img.urban3p.com', 'img01.urban3p.com', 'img02.urban3p.com',
     'img03.urban3p.com', 'img04.urban3p.com',
     'planetadorog.ru', 'www.planetadorog.ru', 's3.dzeninfra.ru',
+    'www.swalker.ru', 'swalker.org', 'www.swalker.org',
+    'caves.ru', 'www.caves.ru', 'urbexstalker.com', 'www.urbexstalker.com',
+    'i.ytimg.com', 'pic.rutube.ru',
 })
 VK_IMAGE_DOMAINS = ('userapi.com', 'vkuserphoto.ru')
 INSTAGRAM_IMAGE_DOMAINS = ('cdninstagram.com', 'fbcdn.net')

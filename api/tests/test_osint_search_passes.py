@@ -4,6 +4,7 @@ import infrastructure.osint.limits as _limits
 import infrastructure.osint.photos.collection as _photos_collection
 import infrastructure.osint.providers.urban3p as _providers_urban3p
 import infrastructure.osint.providers.vk as _providers_vk
+import infrastructure.osint.providers.wikimapia_discovery as _wikimapia_discovery
 import infrastructure.osint.reports.assembly as _reports_assembly
 import infrastructure.osint.search.client as _search_client
 import infrastructure.osint.search.queries as _search_queries
@@ -55,6 +56,7 @@ def search_backend(monkeypatch):
     monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
     monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
     monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
+    monkeypatch.setattr(_wikimapia_discovery, 'discover_photos', lambda *args: [])
     monkeypatch.setattr(_sources_evidence, 'wikipedia_photos_for_sources', lambda *args, **kwargs: [])
     monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', lambda *args, **kwargs: [])
     monkeypatch.setattr(_photos_collection, 'site_photos_for_links', lambda *args, **kwargs: [])
