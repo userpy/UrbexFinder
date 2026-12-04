@@ -30,9 +30,9 @@ class AppSettings(DatabaseSettings):
     admin_id: str
     kmz_path: str
     csv_path: str
-    elasticsearch_host: str
-    elasticsearch_user: str
-    elasticsearch_password: str
+    elasticsearch_host: str = Field(validation_alias="URBEX_ELASTICSEARCH_URL")
+    elasticsearch_user: str = Field(validation_alias="URBEX_ELASTICSEARCH_USER")
+    elasticsearch_password: str = Field(validation_alias="URBEX_ELASTICSEARCH_PASSWORD")
     # Shared with API. Prefer URBEX_ELASTICSEARCH_INDEX, then ELASTICSEARCH_INDEX.
     elasticsearch_index: str = Field(
         default="urbex_places_v1",

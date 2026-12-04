@@ -85,16 +85,17 @@ Elasticsearch обеспечивает поиск, MinIO хранит фотог
 
 API, миграции и инициализация хранилища читают общий `.env` через `env_file`.
 Бот и `places-worker` также получают настройки только через `env_file`, без
-дублирующих блоков `environment`. Их `ELASTICSEARCH_HOST/USER/PASSWORD` и
-`ELASTIC_URL` определены в конце `.env` ссылками на общие `URBEX_ELASTICSEARCH_*`.
+дублирующих блоков `environment`. API, бот и worker напрямую читают общие
+`URBEX_ELASTICSEARCH_URL/USER/PASSWORD` из `.env`.
 У `web` остаются только две явно передаваемые переменные: `API_INTERNAL_URL`
 из `.env` (`http://api:8000`, обращение напрямую к сервису в Docker-сети)
 и `EXPORT_PUBLIC_ORIGIN` из адреса сайта.
 Полный `.env` с серверными секретами в контейнер `web` не передаётся.
 Адреса БД, MinIO, SearXNG и semantic задаются в нём; имена `db`, `minio`,
 `searxng`, `semantic` относятся к Docker-сети. `URBEX_DATABASE_URL` собирается
-из `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`; токены могут ссылаться
-на `TOKEN` и `VK_APP_TOKEN`. Production Compose переопределяет только режим
+из `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`; Telegram-токен может ссылаться
+на `TOKEN`, а ключ VK задаётся напрямую в `URBEX_VK_ACCESS_TOKEN`.
+Production Compose переопределяет только режим
 `production`, Secure cookie и Origin из `URBEX_PROD_ORIGIN`.
 После изменения `.env` пересоздайте нужные контейнеры через `docker compose up -d`
 (например, `docker compose up -d --no-deps api`); обычный `restart` окружение не обновляет.
@@ -183,7 +184,7 @@ OSINT разделён по ответственности внутри `api/inf
 - `CSV_PATH` - путь к CSV-файлу с адресами мест.
 - `SEED_PLACES` - запуск первичного сидинга мест (`True`/`False`).
 - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT`.
-- `ELASTICSEARCH_HOST`, `ELASTICSEARCH_USER`, `ELASTICSEARCH_PASSWORD`.
+- `URBEX_ELASTICSEARCH_URL`, `URBEX_ELASTICSEARCH_USER`, `URBEX_ELASTICSEARCH_PASSWORD`.
 - `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_HOST`, `RABBITMQ_PORT`.
 
 RabbitMQ topology для стартовой синхронизации мест:
@@ -216,7 +217,17 @@ RabbitMQ хранит свои данные в named volume `rabbitmq_data`.
 - При первом запуске не забудьте включить сидирование мест:
   установите `SEED_PLACES=True` в `.env`, чтобы бот загрузил места из KMZ.
 - `docker-compose.yml` использует `.env` для конфигурации Postgres и Grafana.
-- Elasticsearch запускается с включенной security, пользователь `elastic`.
+- Elasticsearch в обычном и production Compose запускается с включенной security,
+  пользователь `elastic`. Задайте непустой `URBEX_ELASTICSEARCH_PASSWORD` в `.env`
+  (замените пример из `.env.example` своим случайным паролем). Этот же пароль
+  используют API, бот, worker и healthcheck. При пустом значении Compose выдаст ошибку.
+  После изменения настроек пересоздайте контейнеры:
+  `docker compose up -d elasticsearch api bot places-worker`
+  (для production добавьте `-f docker-compose.prod.yml` после `docker compose`).
+  Если пароль пользователя `elastic` уже был установлен в существующем томе,
+  смените его через API Elasticsearch или `elasticsearch-reset-password`, затем
+  обновите `.env`: изменение переменной само по себе сохранённый пароль не меняет.
+  Изолированный тестовый Elasticsearch по-прежнему запускается без авторизации.
 
 Быстрый старт (Docker)
 ----------------------
@@ -370,9 +381,9 @@ docker compose run --rm --no-deps migrations alembic revision -m "описани
 Локально из `api/`: `poetry run python -m bootstrap.migrate`; передайте `URBEX_DATABASE_URL` через окружение. Автоматический откат общей схемы не предусмотрен: используйте резервную копию и проверенный план восстановления.
 
 Elasticsearch читает настройки из `.env`:
-- `ELASTICSEARCH_HOST` (например: `http://elasticsearch:9200`)
-- `ELASTICSEARCH_USER` (например: `elastic`)
-- `ELASTICSEARCH_PASSWORD`
+- `URBEX_ELASTICSEARCH_URL` (например: `http://elasticsearch:9200`)
+- `URBEX_ELASTICSEARCH_USER` (например: `elastic`)
+- `URBEX_ELASTICSEARCH_PASSWORD`
 
 Экспорт адресов в CSV
 ---------------------

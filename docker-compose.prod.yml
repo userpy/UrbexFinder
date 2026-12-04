@@ -4,14 +4,15 @@ services:
     image: docker.elastic.co/elasticsearch/elasticsearch:7.17.11
     environment:
       discovery.type: single-node
-      xpack.security.enabled: 'false'
+      xpack.security.enabled: 'true'
+      ELASTIC_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:?Set URBEX_ELASTICSEARCH_PASSWORD in .env}
       ES_JAVA_OPTS: -Xms512m -Xmx512m
     volumes:
     - urbex_search:/usr/share/elasticsearch/data
     healthcheck:
       test:
       - CMD-SHELL
-      - curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null
+      - curl -fsS --user "elastic:$${ELASTIC_PASSWORD}" 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null
       interval: 5s
       timeout: 8s
       retries: 30
