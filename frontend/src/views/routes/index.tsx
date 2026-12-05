@@ -68,9 +68,11 @@ export function RoutesView() {
   const [sharing, setSharing] = useState(false);
   const [manualShare, setManualShare] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
-  const [shareUrl, setShareUrl] = useState("");
-  const [shareLinkLoading, setShareLinkLoading] = useState(false);
-  const [shareLinkError, setShareLinkError] = useState("");
+  const [shareLink, setShareLink] = useState<{
+    key: string;
+    url: string;
+    error: string;
+  } | null>(null);
   const [shareRetry, setShareRetry] = useState(0);
   const shareLinkInput = useRef<HTMLInputElement>(null);
   const shareNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,24 +99,20 @@ export function RoutesView() {
     }
   }, [manualExport]);
   const routeId = route?.id;
+  const userId = user?.id;
+  const shareKey = routeId && userId ? `${userId}:${routeId}:${shareRetry}` : "";
+  const currentShareLink = shareKey && shareLink?.key === shareKey ? shareLink : null;
+  const shareUrl = currentShareLink?.url ?? "";
+  const shareLinkError = currentShareLink?.error ?? "";
+  const shareLinkLoading = Boolean(shareKey && !currentShareLink);
 
   // Создаём ссылку заранее, как только открыт маршрут.
   // Тогда копирование вызывается напрямую нажатием кнопки
   // и работает лучше в мобильном Telegram WebView.
   useEffect(() => {
-    if (!routeId || !user) {
-      setShareUrl("");
-      setShareLinkLoading(false);
-      setShareLinkError("");
-      return;
-    }
+    if (!routeId || !shareKey) return;
 
     let active = true;
-    setShareUrl("");
-    setShareCopied(false);
-    setManualShare(false);
-    setShareLinkLoading(true);
-    setShareLinkError("");
 
     void api<{ token: string }>(`/itineraries/${routeId}/share`, {
       method: "POST",
@@ -125,24 +123,23 @@ export function RoutesView() {
           `/routes/share?token=${encodeURIComponent(token)}`,
           window.location.origin,
         );
-        setShareUrl(url.toString());
+        setShareLink({ key: shareKey, url: url.toString(), error: "" });
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setShareLinkError(
-          error instanceof Error
+        setShareLink({
+          key: shareKey,
+          url: "",
+          error: error instanceof Error
             ? error.message
             : "Не удалось подготовить ссылку на маршрут",
-        );
-      })
-      .finally(() => {
-        if (active) setShareLinkLoading(false);
+        });
       });
 
     return () => {
       active = false;
     };
-  }, [routeId, user?.id, shareRetry]);
+  }, [routeId, shareKey]);
 
   useEffect(() => {
     if (!user) return;
@@ -181,8 +178,9 @@ export function RoutesView() {
         .catch((e) => setError(e.message));
   }, []);
   async function open(id: number) {
-    setShareUrl("");
+    setShareLink(null);
     setShareCopied(false);
+    setManualShare(false);
     setSortDirection(null);
     setEditing(false);
     setBusy(true);
@@ -624,8 +622,9 @@ export function RoutesView() {
               setChoosing(true);
               setPage(1);
               setRoute(null);
-              setShareUrl("");
+              setShareLink(null);
               setShareCopied(false);
+              setManualShare(false);
               setEditing(false);
               setSelected(null);
               setMessage("");
@@ -892,6 +891,19 @@ export function RoutesView() {
                 Скачать GPX
               </Button>
             </div>
+            {manualShare && shareUrl && (
+              <label className="route-share-link">
+                Ссылка на маршрут
+                <input
+                  ref={shareLinkInput}
+                  aria-label="Ссылка на маршрут"
+                  readOnly
+                  value={shareUrl}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <small className="muted">Скопируйте ссылку и отправьте её вручную.</small>
+              </label>
+            )}
             {shareLinkError && (
               <div className="route-share-link" style={{ marginTop: 12 }}>
                 <p role="alert" className="notice">

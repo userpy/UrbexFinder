@@ -367,7 +367,11 @@ def _decide(dimension: str, all_claims: list[Claim], as_of: datetime) -> dict:
 
     ranked = sorted(scores, key=lambda x: scores[x], reverse=True)
     best = ranked[0] if ranked else "unknown"
-    second = ranked[1] if len(ranked) > 1 else None
+    # Cameras/access restrictions and active guarding are compatible evidence.
+    # For security, only a claim that guarding is absent contradicts presence.
+    opposing = [level for level in ranked[1:]
+                if dimension != "security" or (level == "low") != (best == "low")]
+    second = opposing[0] if opposing else None
     second_score = scores.get(second, 0) if second else 0
     contradictory = bool(second and second_score >= max(1.1, scores[best] * 0.55))
     if stale or contradictory or not assertive:

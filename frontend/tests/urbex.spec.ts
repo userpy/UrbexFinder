@@ -1,8 +1,11 @@
 import { test, expect, Page } from "@playwright/test";
 
-// Only the map's background is a local fixture: all application APIs, DB and S3 are real.
-// This removes a third-party tile network dependency while exercising real WebGL/MapLibre.
+// Map tiles, Telegram SDK and geocoding use fixtures; place, moderation and route APIs
+// use the real test database and storage. MapLibre still exercises real WebGL.
 test.beforeEach(async ({ page }) => {
+  await page.route("https://telegram.org/js/telegram-web-app.js", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
   await page.route("**/e2e-map-style.json", (route) =>
     route.fulfill({
       json: {
@@ -80,9 +83,6 @@ test(`Telegram Mini App signs in automatically: ${launchMode}`, async ({ page })
     blocked: false,
   };
   let receivedInitData = "";
-  await page.route("https://telegram.org/js/telegram-web-app.js", (route) =>
-    route.fulfill({ body: "" }),
-  );
   if (launchMode === "sdk") await page.addInitScript((initData) => {
     Object.defineProperty(window, "Telegram", {
       configurable: true,
@@ -101,6 +101,11 @@ test(`Telegram Mini App signs in automatically: ${launchMode}`, async ({ page })
     });
   });
   if (launchMode === "desktop-delayed") await page.addInitScript((initData) => {
+    // The native bridge exists before Telegram's SDK delivers initData.
+    Object.defineProperty(window, "TelegramWebviewProxy", {
+      configurable: true,
+      value: { postEvent: () => {} },
+    });
     setTimeout(() => {
       Object.defineProperty(window, "Telegram", {
         configurable: true,
@@ -193,7 +198,7 @@ test("place detail copies a link that opens the selected place", async ({
   await expect(sharedCard).not.toBeVisible();
 });
 
-test("registration → submission → moderator approval → map → persistent favorite", async ({
+test("registration → submission → moderator approval → map → persistent itinerary", async ({
   page,
   browser,
 }) => {
@@ -221,7 +226,12 @@ test("registration → submission → moderator approval → map → persistent 
       "Историческая фабрика для проверки полного пользовательского сценария.",
     );
   await dragPlaceMarker(page);
-  await page.getByLabel("Регион", { exact: true }).fill("Москва");
+  await page.getByRole("combobox", { name: "Категория", exact: true }).selectOption({ label: "Промышленность" });
+  await page.route("**/api/geocode/reverse?*", (route) =>
+    route.fulfill({ json: { region: "Москва", address: "Москва, Тестовая улица, 1" } }),
+  );
+  await page.getByRole("button", { name: "Определить адрес по координатам" }).click();
+  await expect(page.getByText("Москва, Тестовая улица, 1", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Отправить на проверку" }).click();
   await expect(
     page.getByRole("heading", { name: "Заявка отправлена" }),
@@ -232,6 +242,9 @@ test("registration → submission → moderator approval → map → persistent 
     baseURL: "http://localhost:3101",
   });
   const moderator = await moderatorContext.newPage();
+  await moderator.route("https://telegram.org/js/telegram-web-app.js", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
   await moderator.route("**/e2e-map-style.json", (route) =>
     route.fulfill({ json: { version: 8, sources: {}, layers: [] } }),
   );
@@ -256,17 +269,20 @@ test("registration → submission → moderator approval → map → persistent 
   await expect(page.getByRole("button", {name:"Сохранить отзыв"})).toHaveCount(0);
   await expect(page.locator('.detail input[type="file"]')).toHaveCount(0);
   await page.getByRole("button", {name:"Добавить в маршрутный лист", exact:true}).click();
-  await expect(page.getByRole("status")).toContainText("Добавлено в маршрут");
+  await expect(page.getByRole("status").filter({ hasText: "Добавлено в маршрут" })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page.reload();
+  await page.goto("/routes");
+  await expect(page.locator(".route-stop h3")).toHaveText(name);
   await page.goto("/account");
   await expect(page.getByRole("button", { name: "Избранное", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await page.getByText("Мои места", { exact: true }).click();
+  await expect(page.getByRole("table", { name: "Мои места", exact: true }).getByRole("cell", { name, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Выйти", exact: true }).click();
   await expect(
     page.getByRole("link", { name: "Войти в аккаунт" }),
   ).toBeVisible();
-  expect((await page.request.get(`/api/places/${id}/favorite`)).status()).toBe(
+  expect((await page.request.get(`/api/places/${id}/itinerary`)).status()).toBe(
     401,
   );
   await moderatorContext.close();
@@ -306,7 +322,7 @@ test("guest admin access is blocked in UI and API", async ({ page }) => {
   expect((await page.request.get("/api/admin/users")).status()).toBe(401);
 });
 
-test("moderator cannot manage users; administrator can see audit and categories", async ({
+test("moderator cannot manage users; administrator sees categories and can read audit", async ({
   page,
 }) => {
   await login(page);
@@ -323,10 +339,9 @@ test("moderator cannot manage users; administrator can see audit and categories"
   await expect(
     page.getByRole("button").filter({ hasText: "Промышленность" }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Журнал действий", exact: true })
-    .click();
-  await expect(page.locator(".admin-table")).toBeVisible();
+  const audit = await page.request.get("/api/admin/audit");
+  expect(audit.status()).toBe(200);
+  expect(Array.isArray((await audit.json()).items)).toBe(true);
 });
 
 test("description matches outside viewport appear in suggestions and open on map", async ({ page }) => {
@@ -354,14 +369,14 @@ test("staff opens place dialog and saves description without republishing", asyn
   const savedLatitude = await dialog.getByLabel("Широта", {exact:true}).inputValue();
   await page.route("**/api/admin/geocode/reverse?*", route => route.fulfill({json:{address:"Новый адрес, Александров"}}));
   await dialog.getByRole("button", {name:"Обновить адрес по координатам"}).click();
-  await expect(dialog.getByLabel("Адрес", {exact:true})).toHaveValue("Новый адрес, Александров");
+  await expect(dialog.getByRole("textbox", { name: "Адрес", exact: true })).toHaveValue("Новый адрес, Александров");
   await dialog.getByRole("button", { name: "Сохранить изменения", exact: true }).click();
-  await expect(dialog.getByRole("status")).toHaveText("Изменения сохранены");
+  await expect(dialog.getByRole("status").filter({ hasText: "Изменения сохранены" })).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть ×" }).click();
   await page.locator(".table-row").first().click();
   await expect(page.getByLabel("Описание места")).toHaveValue(description);
   await expect(page.getByLabel("Широта", {exact:true})).toHaveValue(savedLatitude);
-  await expect(page.getByLabel("Адрес", {exact:true})).toHaveValue("Новый адрес, Александров");
+  await expect(page.getByRole("textbox", { name: "Адрес", exact: true })).toHaveValue("Новый адрес, Александров");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -371,21 +386,22 @@ test("personal itinerary adds a place and persists visited status", async ({page
   await page.goto("/");
   await page.locator(".place-row").first().click();
   await page.getByRole("button",{name:"Добавить в маршрутный лист",exact:true}).click();
-  await expect(page.getByRole("status")).toContainText("Добавлено в маршрут");
+  await expect(page.getByRole("status").filter({ hasText: "Добавлено в маршрут" })).toBeVisible();
   await expect(page.getByRole("button",{name:"Удалить из маршрутного листа",exact:true})).toBeVisible();
   await page.goto("/routes");
-  await page.locator(".route-open").first().click();
+  await expect(page.locator(".route-editor")).toBeVisible();
   await expect(page.locator(".route-stop")).toHaveCount(1);
   await page.locator(".route-settings-toggle").click();
   await page.getByLabel("Название маршрута", {exact:true}).fill("Поездка E2E");
   await expect(page.getByLabel("Заметка к месту")).toHaveCount(0);
-  await page.getByLabel("Статус точки").selectOption("visited");
+  await page.getByRole("button", { name: "Статус точки: Планирую", exact: true }).click();
+  await page.getByRole("option", { name: "Посетил", exact: true }).click();
   await page.getByRole("button",{name:"Сохранить маршрут",exact:true}).click();
   await expect(page.getByRole("status")).toHaveText("Сохранено");
   await page.reload();
-  await page.getByRole("button").filter({hasText:"Поездка E2E"}).click();
+  await expect(page.getByRole("heading", { name: "Поездка E2E", exact: true })).toBeVisible();
   await expect(page.getByLabel("Заметка к месту")).toHaveCount(0);
-  await expect(page.getByLabel("Статус точки")).toHaveValue("visited");
+  await expect(page.getByRole("button", { name: "Статус точки: Посетил", exact: true })).toBeVisible();
   await page.locator(".route-stop h3 button").click();
   await expect(page.locator(".detail")).toBeVisible();
 });

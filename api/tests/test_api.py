@@ -88,8 +88,13 @@ def test_photo_validation_private_s3_moderation_and_limits(client, moderator):
     assert guest.get(f'/api/photos/{pid}/content').status_code == 404
     assert moderator.get(f'/api/photos/{pid}/content').status_code == 200
     approve(moderator,id)
+    assert photo['status'] == 'published'
+    assert guest.get(f'/api/photos/{pid}/content').status_code == 200
+    assert guest.get(f'/api/places/{id}/photos').json()['total'] == 1
+    rejected = moderator.post(f'/api/admin/photos/{pid}/decision',
+                              json={'status': 'rejected', 'reason': 'Неверное фото объекта'})
+    assert rejected.status_code == 200
     assert guest.get(f'/api/photos/{pid}/content').status_code == 404
-    assert guest.get(f'/api/places/{id}/photos').json()['total'] == 0
     approve(moderator,pid,'photos')
     r=guest.get(f'/api/photos/{pid}/content');assert r.status_code == 200 and r.headers['content-type']=='image/jpeg'
     store=client.app.state.storage

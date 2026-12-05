@@ -198,9 +198,11 @@ def test_direct_photo_is_not_fetched_as_html(monkeypatch):
 
 
 def test_wikimapia_query_is_not_truncated():
-    query = _search_queries._queries_for({'name': 'Очень длинное название ' * 20})[0]
-    assert 'site:wikimapia.org' in query
+    queries = _search_queries.generate_osint_queries(
+        {'name': 'Очень длинное название ' * 20}, max_queries=50)
+    query = next(row.query for row in queries if 'site:wikimapia.org' in row.query)
     assert query.endswith(')')
+    assert len(query) <= 200
 
 
 def test_wikimapia_gallery_has_independent_page_budget(monkeypatch):
@@ -384,7 +386,8 @@ def test_cached_unconfirmed_wikimapia_recovers_identity_then_gallery(monkeypatch
     monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, id, report: report)
     identity = {'source_key': 'wikimapia.org:3787319', 'title': 'РЛС Дунай-3М',
                 'latitude': 55.4800267, 'longitude': 36.6482017}
-    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda *a: [dict(candidate, page_identity=identity)])
+    monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda *a, **kwargs: [dict(candidate, page_identity=identity)])
+    monkeypatch.setattr(_reports_cache._wikimapia_discovery, 'discover_photos', lambda *a, **kwargs: [])
     photo = {'engine': 'wikimapia', 'source_url': url, 'query': url,
              'page_identity': identity, 'image_url': 'https://photos.wikimapia.org/p/00/08/50/63/08_1280.jpg'}
     monkeypatch.setattr(_providers_generic, 'wikimapia_photos_for_links', lambda *a: [photo])
@@ -418,10 +421,11 @@ def test_cached_exact_title_wikimapia_is_rechecked_when_coordinates_are_missing(
     monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, id, report: report)
     monkeypatch.setattr(
         _sources_evidence, 'enrich_candidates',
-        lambda place, rows, refs: enrich_calls.extend(rows) or [
+        lambda place, rows, refs, **kwargs: enrich_calls.extend(rows) or [
             dict(candidate, page_identity=identity),
         ],
     )
+    monkeypatch.setattr(_reports_cache._wikimapia_discovery, 'discover_photos', lambda *a, **kwargs: [])
     monkeypatch.setattr(
         _providers_generic, 'wikimapia_photos_for_links',
         lambda *args: gallery_calls.append(args) or [],

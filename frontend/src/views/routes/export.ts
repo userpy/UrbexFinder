@@ -1,4 +1,4 @@
-import { telegramLaunch } from "@/entities/session/telegram";
+import { telegramLaunch } from "@/entities/session";
 import { api, body } from "@/shared/api";
 
 export type ExportPoint = {

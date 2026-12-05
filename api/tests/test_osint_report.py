@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import httpx as _httpx
 import infrastructure.osint.photos.collection as _photos_collection
 import infrastructure.osint.photos.filtering as _photos_filtering
@@ -45,8 +47,9 @@ def test_osint_assessment_security_and_condition_signals():
     assert assessment['condition']['level'] == 'abandoned'
     assert assessment['condition']['label'] == 'Заброшен'
     assert assessment['security']['signals']
+    assert assessment['security']['conflicting_evidence'] is False
     assert assessment['condition']['signals']
-    assert 'эвристика' in assessment['disclaimer'].casefold()
+    assert 'не подтверждает' in assessment['disclaimer'].casefold()
 
     active = assess_osint_items([
         {
@@ -67,7 +70,7 @@ def test_osint_assessment_security_and_condition_signals():
     shoshinsky = assess_osint_items([
         {
             'title': 'Пионерлагерь «Шошинский» (Московская область)',
-            'snippet': 'Что-то сохранилось в актовом зале. Лето 2022. Без охраны. Здания пустые.',
+            'snippet': 'Что-то сохранилось в актовом зале. Лето 2022. Без охраны. Здания заброшены.',
             'url': 'https://example.org/shosh-1',
         },
         {
@@ -80,9 +83,20 @@ def test_osint_assessment_security_and_condition_signals():
             'snippet': 'Рекреационный комплекс принимает заявки.',
             'url': 'https://example.org/noise',
         },
-    ])
+    ], as_of=datetime(2023, 1, 1, tzinfo=timezone.utc))
     assert shoshinsky['condition']['level'] == 'abandoned'
     assert shoshinsky['security']['level'] == 'low'
+
+
+def test_guarding_and_absent_guarding_remain_conflicting():
+    assessment = assess_osint_items([
+        {'title': 'Завод', 'snippet': 'Территория под охраной ЧОП.',
+         'url': 'https://first.example/object'},
+        {'title': 'Завод', 'snippet': 'Объект без охраны.',
+         'url': 'https://second.example/object'},
+    ])
+    assert assessment['security']['level'] == 'unknown'
+    assert assessment['security']['conflicting_evidence'] is True
 
 
 def test_osint_queries_cover_name_address_and_coordinates():
@@ -93,30 +107,20 @@ def test_osint_queries_cover_name_address_and_coordinates():
         'latitude': 56.4,
         'longitude': 38.72,
     })
-    assert queries[0].startswith('Усадьба Липки Александров Владимирская область (site:urban3p.ru')
-    assert 'site:swalker.ru' in queries[0]
-    assert 'site:caves.ru' in queries[0]
-    assert 'site:planetadorog.ru' in queries[0]
-    assert 'site:urbexstalker.com' in queries[0]
-    assert 'site:geocaching.com' in queries[0]
-    assert 'site:geocaching.ru' in queries[0]
-    assert queries[1:] == [
-        'Усадьба Липки Александров Владимирская область',
-        'Усадьба Липки 56.40000, 38.72000',
-    ]
+    assert queries[0] == 'Усадьба Липки Александров'
+    assert 'Усадьба Липки Александров Владимирская область' in queries
+    assert 'Усадьба Липки 56.40000, 38.72000' in queries
+    site_queries = [query for query in queries if 'site:' in query]
+    assert site_queries[0].startswith('Усадьба Липки Александров Владимирская область (site:urban3p.ru')
+    assert 'site:swalker.ru' in site_queries[0]
+    assert all(len(query) <= 200 and query.endswith(')') for query in site_queries)
+    assert len(queries) <= 6
     name_only = _search_queries._queries_for({'name': 'Только имя'})
-    assert name_only[0].startswith('Только имя (site:urban3p.ru')
-    assert name_only[1] == 'Только имя'
+    assert name_only[0] == 'Только имя'
+    assert any(query.startswith('Только имя (site:urban3p.ru') for query in name_only)
     assert _search_queries._queries_for({
         'region': 'Москва', 'latitude': 55.75, 'longitude': 37.62,
-    }) == [
-        'Москва (site:urban3p.ru OR site:swalker.ru OR site:caves.ru'
-        ' OR site:planetadorog.ru OR site:urbexstalker.com'
-        ' OR site:geocaching.com OR site:geocaching.ru OR site:geocaching.su'
-        ' OR site:opencaching.pl OR site:wikimapia.org)',
-        '55.75000, 37.62000',
-        'Москва',
-    ]
+    }) == ['Москва', '55.75000, 37.62000']
     # Long Nominatim dump → locality + compact oblast, not bare name.
     long_region = _search_queries._queries_for({
         'name': 'Лагерь',
@@ -129,22 +133,20 @@ def test_osint_queries_cover_name_address_and_coordinates():
         'full_address': 'СНТ "Краснофлотский", городской округ Щёлково, Московская область, Центральный федеральный округ, Россия',
         'region': 'СНТ "Краснофлотский", городской округ Щёлково, Московская область, Центральный федеральный округ, Россия',
     }) == 'Краснофлотский'
-    assert long_region[0].startswith('Лагерь Краснофлотский Московская область (site:urban3p.ru')
-    assert long_region[1:] == [
-        'Лагерь Краснофлотский Московская область',
-        'Лагерь 55.90000, 38.00000',
-    ]
+    # A garden association is not treated as an independently known settlement.
+    assert long_region[0] == 'Лагерь Московская область'
+    assert all('федеральный' not in query and 'СНТ' not in query for query in long_region)
+    assert 'Лагерь 55.90000, 38.00000' in long_region
+    assert any(query.startswith('Лагерь Московская область (site:urban3p.ru') for query in long_region)
     region_queries = _search_queries._queries_for({
         'name': 'Лагерь',
         'region': 'Московская область',
         'latitude': 55.9,
         'longitude': 38.0,
     })
-    assert region_queries[0].startswith('Лагерь Московская область (site:urban3p.ru')
-    assert region_queries[1:] == [
-        'Лагерь Московская область',
-        'Лагерь 55.90000, 38.00000',
-    ]
+    assert region_queries[0] == 'Лагерь Московская область'
+    assert 'Лагерь 55.90000, 38.00000' in region_queries
+    assert any(query.startswith('Лагерь Московская область (site:urban3p.ru') for query in region_queries)
 
 
 def test_osint_queries_include_settlement_from_address():
@@ -165,10 +167,7 @@ def test_osint_queries_include_settlement_from_address():
     assert _search_queries._search_location(place) == 'Анашкино Московская область'
     queries = _search_queries._queries_for(place)
     assert 'Анашкино' in queries[0]
-    assert 'Московская область' in queries[0]
-    assert queries[1] == (
-        'Пионерский лагерь "Дзержинец" Анашкино Московская область'
-    )
+    assert 'Пионерский лагерь "Дзержинец" Анашкино Московская область' in queries
     image_queries = _search_queries._image_queries_for(place)
     assert 'Анашкино' in image_queries[0]
     # Matching prefers the card locality over a same-name camp elsewhere.
@@ -194,26 +193,25 @@ def test_osint_queries_include_settlement_from_address():
         'latitude': 55.87326,
         'longitude': 37.38085,
     })
-    assert image_queries[0].startswith('Карьер Московская область (urban3p OR swalker')
-    assert 'фото' in image_queries[0]
+    assert image_queries[0].startswith('Карьер фото')
     assert image_queries[1].startswith('Карьер Московская область фото')
-    assert 'backrooms' in image_queries[1]
-    assert image_queries[2].startswith('Карьер 55.87326, 37.38085')
+    assert '-minecraft' in image_queries[1]
+    assert image_queries[2].startswith('Карьер site:urban3p.ru фото')
     alone = _search_queries._image_queries_for({
         'name': 'Карьер', 'latitude': 55.87, 'longitude': 37.38,
     })
-    assert alone[0].startswith('Карьер (urban3p OR swalker')
-    assert alone[1].startswith('Карьер фото')
-    assert alone[2].startswith('Карьер 55.87000, 37.38000')
-    # Generic name alone must not search without location/coords.
-    assert _search_queries._image_queries_for({'name': 'Заброшенный коттедж'}) == []
+    assert alone[0].startswith('Карьер фото')
+    assert alone[1].startswith('Карьер site:urban3p.ru фото')
+    assert alone[2].startswith('Карьер site:swalker.ru фото')
+    # Discovery may use a generic name; identity verification still gates photos.
+    assert _search_queries._image_queries_for({'name': 'Заброшенный коттедж'})[0].startswith('Заброшенный коттедж фото')
     generic_geo = _search_queries._image_queries_for({
         'name': 'Заброшенный коттедж',
         'region': 'Московская область',
         'latitude': 55.7,
         'longitude': 37.6,
     })
-    assert generic_geo[0].startswith('Заброшенный коттедж Московская область (urban3p')
+    assert generic_geo[0].startswith('Заброшенный коттедж фото')
     assert generic_geo[1].startswith('Заброшенный коттедж Московская область фото')
     assert 'avito' in generic_geo[1]
 
@@ -552,9 +550,9 @@ def test_osint_filters_military_weapons_news_photos():
         'longitude': 37.6,
     })
     assert queries
-    assert any('с-400' in query for query in queries)
-    assert any('бжрк' in query or 'музей' in query for query in queries)
-    assert any('urban3p' in query for query in queries)
+    assert all('28376' in query and 'фото' in query for query in queries)
+    assert all('-pinterest' in query and '-minecraft' in query for query in queries)
+    assert len(queries) <= 3
 
 
 def test_osint_ranks_urbex_sites_above_generic_web():
@@ -782,7 +780,6 @@ def test_osint_filters_poetic_geocache_away_from_borodino():
     titles = {item['title'] for item in kept}
     assert titles == {
         'https://geocaching.su/cache/35864',
-        'Мемориал Великой Отечественной войны в Акулово (Кубинка-10)',
     }
 
 
@@ -1117,6 +1114,7 @@ def test_osint_filters_berezki_from_sverdlovsk():
 
 
 def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
+    monkeypatch.setattr(_reports_assembly._wikimapia_discovery, 'discover_photos', lambda *a, **k: [])
     place_id = insert(client.app, 'Усадьба Липки')
     url = f'/api/places/{place_id}/osint-report'
     from infrastructure.osint.sources.identity import source_key
@@ -1219,7 +1217,11 @@ def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
     )
     assert payload['cached'] is False
     assert payload['updated_at']
-    assert payload['total'] == 1
+    # Image landing pages are also source candidates; duplicate URLs collapse.
+    assert {row['url'] for row in payload['items']} == {
+        'https://example.org/lipki', 'https://example.org/photo-page',
+    }
+    assert payload['total'] == 2
     assert payload['items'][0]['title'] == 'Усадьба Липки — заброшенная история'
     assert payload['items'][0]['url'] == 'https://example.org/lipki'
     assert any(
@@ -1248,8 +1250,11 @@ def test_osint_report_public_config_and_searxng_results(client, monkeypatch):
     # Persisted report is served without calling SearXNG again.
     cached = client.get(url)
     assert cached.status_code == 200, cached.text
-    assert cached.json()['cached'] is True
+    # The first cache read persists the gallery-discovery cooldown. Subsequent
+    # reads reuse that metadata as well as the saved search results.
+    assert cached.json()['search_completed_at'] == payload['search_completed_at']
     assert cached.json()['photos_total'] == 0
+    assert client.get(url).json()['cached'] is True
     assert len(calls) == first_calls
     # Forced refresh still needs a live search backend.
     assert client.get(url + '?refresh=1').status_code == 502
@@ -1331,7 +1336,8 @@ def test_osint_report_keeps_photos_when_general_fails(client, monkeypatch):
     payload = result.json()
     # Image search alone is retained for review, not promoted into evidence.
     assert payload['photos_total'] == 0
-    assert payload['total'] == 0
+    assert [row['url'] for row in payload['items']] == ['https://example.org/photo-page']
+    assert payload['total'] == 1
     assert payload['verification']['photos'][0]['candidate']['source_url'] == 'https://example.org/photo-page'
     assert payload['verification']['photos'][0]['status'] == 'unconfirmed'
 
@@ -1994,40 +2000,39 @@ def test_osint_report_fetches_vk_photos_from_description(monkeypatch):
             })
         return httpx.Response(200, json={'response': {}})
 
-    searx_transport = httpx.MockTransport(searx_handler)
-    vk_transport = httpx.MockTransport(vk_handler)
+    def handler(request):
+        return vk_handler(request) if request.url.host == 'api.vk.com' else searx_handler(request)
+
     original = httpx.Client
-    monkeypatch.setattr(
-        _httpx,
-        'get',
-        lambda *args, **kwargs: original(transport=searx_transport).get(*args, **kwargs),
-    )
-    monkeypatch.setattr(
-        _httpx,
-        'get',
-        lambda *args, **kwargs: original(transport=vk_transport).get(*args, **kwargs),
-    )
-    payload = _reports_assembly.build_osint_report(
-        'https://xng.example',
-        'http://localhost:3100',
-        {
-            'id': 2,
-            'name': 'Лагерь с альбомом',
-            'description': 'Группа: https://vk.com/club77',
-            'latitude': 55.7,
-            'longitude': 37.6,
-            'region': 'Московская область',
-        },
-        vk_token='vk-token',
-    )
-    urls = {item['url'] for item in payload['items']}
-    assert 'https://vk.com/club77' in urls
-    assert 'https://vk.com/wall-77_5' in urls
-    assert payload['photos_total'] >= 1
-    assert payload['photos'][0]['engine'] == 'vk'
-    assert payload['photos'][0]['image_url'] == 'https://cdn.vk/camp.jpg'
-    assert any('без охраны' in (s.get('snippet') or '').casefold() for s in payload['items'])
-    assert payload['assessment']['condition']['level'] == 'abandoned'
+    with original(transport=httpx.MockTransport(handler)) as transport_client:
+        monkeypatch.setattr(_httpx, 'get', transport_client.get)
+        monkeypatch.setattr(_providers_vk, '_fetch_vk_html', lambda url: '')
+        monkeypatch.setattr(_reports_assembly._wikimapia_discovery, 'discover_photos', lambda *a, **k: [])
+        payload = _reports_assembly.build_osint_report(
+            'https://xng.example',
+            'http://localhost:3100',
+            {
+                'id': 2,
+                'name': 'Лагерь с альбомом',
+                'description': 'Группа: https://vk.com/club77',
+                'latitude': 55.7,
+                'longitude': 37.6,
+                'region': 'Московская область',
+            },
+            vk_token='vk-token',
+        )
+        urls = {item['url'] for item in payload['items']}
+        assert 'https://vk.com/club77' in urls
+        assert 'https://vk.com/wall-77_5' not in urls
+        assert any(row['candidate']['url'] == 'https://vk.com/wall-77_5'
+                   and row['status'] == 'unconfirmed' for row in payload['verification']['sources'])
+        assert payload['photos_total'] >= 1
+        assert payload['photos'][0]['engine'] == 'vk'
+        assert payload['photos'][0]['image_url'] == 'https://cdn.vk/camp.jpg'
+        assert any('без охраны' in (s.get('snippet') or '').casefold() for s in payload['items'])
+        # A group's description is retained, but is not an article about the
+        # object's current condition. Unverified wall posts cannot supply it.
+        assert payload['assessment']['condition']['level'] == 'unknown'
 
 
 def test_vague_radar_name_uses_description_subject_not_description_as_locality():
@@ -2051,8 +2056,9 @@ def test_image_search_landing_page_seeds_verified_gallery(monkeypatch):
     monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *a, **k: [])
     monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *a, **k: [])
     monkeypatch.setattr(_providers_urban3p, 'urban3p_photos_for_links', lambda *a, **k: [])
-    monkeypatch.setattr(_search_client, '_search_soft', lambda url, origin, query, category:
-                        (dict(photo, engine='search'),) if category == 'images' else ())
+    monkeypatch.setattr(_search_client, '_search_capture', lambda url, origin, query, category, pageno=1:
+                        ((dict(photo, engine='search'),) if category == 'images' else (), True))
+    monkeypatch.setattr(_reports_assembly._wikimapia_discovery, 'discover_photos', lambda *a, **k: [])
     def enrich(place, rows, references, **kwargs):
         return [dict(row, page_identity={'source_key': _sources_identity.source_key(row['url']),
                      'title': 'РЛС Дунай', 'latitude': 55.48, 'longitude': 36.64}) for row in rows]

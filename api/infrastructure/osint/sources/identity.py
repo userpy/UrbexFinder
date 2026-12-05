@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v23. Shared source and photo identity verification.
+v24. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -20,7 +20,7 @@ import re
 
 from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
 
-VERSION = 23
+VERSION = 24
 
 # Names common to many sites must not be accepted without a precise cue.
 _COMMON_NAMES = set("""
@@ -190,6 +190,15 @@ def _candidate_codes(text: str, acronym: str) -> set[str]:
     return set(re.findall(rf"\b{re.escape(acronym)}\s*(?:[-–—№]\s*|\s+)(\d+)\b", normalized(text)))
 
 
+def _administrative_districts(address: str) -> set[str]:
+    # Compare like-for-like: an oblast or a village is not a district.
+    patterns = (
+        r"\b(?:городской|муниципальный)\s+округ\s+([а-я-]+)",
+        r"\b([а-я-]+)\s+(?:(?:муниципальный|городской)\s+округ|(?:муниципальный\s+)?район)\b",
+    )
+    return {name for pattern in patterns for name in re.findall(pattern, normalized(address))}
+
+
 def _is_dedicated_catalog_object(key: str) -> bool:
     """True only for a stable *individual object* URL in known catalogs.
 
@@ -304,6 +313,14 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
     if conflicts:
         return Decision("rejected", tuple(dict.fromkeys(conflicts)))
 
+    # A matching name cannot resolve contradictory administrative addresses.
+    # Keep this reviewable: district names can change or use different forms.
+    place_districts = _administrative_districts(place_address)
+    candidate_districts = _administrative_districts(primary.get("address"))
+    if (place_districts and candidate_districts
+            and not place_districts & candidate_districts):
+        return Decision("unconfirmed", ("Не совпадает район или населённый пункт источника",))
+
     # Explicit reference is stronger than a missing type label, but never than
     # contradictory primary evidence already handled above.
     if key in reference_keys:
@@ -320,7 +337,6 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
     cues = name_cues(place_name)
     same_name = words_present(cues, title)
     phrase_match = _title_has_name_phrase(place_name, title)
-    same_core_name = same_name and len(cues) >= 2
     fine_local = profile.districts
     settlements = profile.localities
     same_settlement = bool(settlements) and any(words_present({sett},
@@ -341,7 +357,7 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
         return Decision("accepted", ("Совпали название и тип аэродрома",), ("name", "type"))
     if compatible and same_settlement and street and street == candidate_street and house and house == candidate_house:
         return Decision("accepted", ("Совпали населённый пункт, улица, дом и тип",), ("address", "type"))
-    if metres is not None and metres <= 100 and compatible and (same_name or same_core_name):
+    if metres is not None and metres <= 100 and compatible and (same_name or numbered_match):
         return Decision("accepted", ("Совпали координаты, название и тип",), ("coordinates", "name", "type"))
     if compatible and same_name and (len(cues) >= 2 or bool(codes)):
         if any(words_present({cue}, text + " " + candidate_address) for cue in fine_local):
@@ -525,7 +541,11 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
         if not key:
             continue
         if key not in unique:
-            unique[key] = dict(item)
+            # Display annotations are derived output, not source evidence.
+            # Otherwise every cache recheck changes the audit candidates.
+            unique[key] = {field: value for field, value in item.items()
+                           if field not in {"verification_status", "verified",
+                                            "verification_reason", "evidence"}}
         else:
             # Prefer primary-page identity; never make search query evidence.
             for field in ("page_identity", "title", "snippet"):

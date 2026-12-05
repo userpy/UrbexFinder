@@ -33,7 +33,7 @@ def test_generic_shelter_article_and_its_images_are_removed_from_cached_report(t
     report = _reports_verification._refilter_report({
         'items': [unrelated, relevant], 'photos': [unrelated, relevant],
     }, place)
-    assert report['items'] == [relevant]
+    assert report['items'] == [dict(relevant, verification_status='accepted', verified=True)]
     assert report['photos'] == [relevant]
     assert report['total'] == report['photos_total'] == 1
 
@@ -105,7 +105,7 @@ def test_generic_shelter_publisher_suffix_does_not_identify_an_object(publisher)
     relevant.update(engine='web_page', query=relevant['url'], gallery_scope='primary')
     report = _reports_verification._refilter_report({'items': [unrelated, relevant],
                                     'photos': [unrelated, relevant]}, place)
-    assert report['items'] == [relevant]
+    assert report['items'] == [dict(relevant, verification_status='accepted', verified=True)]
     assert report['photos'] == [relevant]
 
 
@@ -241,9 +241,13 @@ def test_manor_does_not_match_namesake_housing(place, title):
     assert _photos_filtering._filter_photos([wrong, right], place) == [right]
     report = _reports_verification._refilter_report({'items': [wrong, right], 'photos': [wrong, right],
                                    'assessment': {}}, place)
-    assert wrong not in report['items']
+    assert all(row['url'] != wrong['url'] for row in report['items'])
     assert report['photos'] == []
-    assert any(row['candidate']['url'] == right['url'] and row['status'] == 'unconfirmed'
+    # A dedicated object page with the matching manor name/type is accepted;
+    # an unscoped image from the same search result is still not a gallery.
+    assert any(row['candidate']['url'] == right['url'] and row['status'] == 'accepted'
+               for row in report['verification']['sources'])
+    assert any(row['candidate']['url'] == wrong['url'] and row['status'] == 'rejected'
                for row in report['verification']['sources'])
     assert report['assessment'] == _reports_assessment.assess_osint_items(report['items'])
 

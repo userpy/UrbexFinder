@@ -169,9 +169,16 @@ def test_gallery_provenance_and_cache_are_rechecked():
 
 
 def test_numeric_identity_does_not_confuse_dates_or_partial_numbers():
-    place = {'name': 'СПТУ-23', 'region': 'Владимирская область'}
+    place = {'name': 'СПТУ-23', 'region': 'Владимирская область',
+             'latitude': 56.1, 'longitude': 40.4}
     assert verify_source(place, item('СПТУ-230, Владимирская область')).status == 'rejected'
-    assert verify_source(place, item('СПТУ-23, Владимирская область')).status == 'accepted'
+    # A number and an entire oblast are insufficient to locate a school.
+    assert verify_source(place, item('СПТУ-23, Владимирская область')).status == 'unconfirmed'
+    matching = primary(item('СПТУ-23, Владимирская область'), latitude=56.1, longitude=40.4)
+    assert verify_source(place, matching).status == 'accepted'
+    for title in ('СПТУ-230', 'СПТУ-3', 'СПТУ: фото от 23.10.2022'):
+        row = primary(item(title), latitude=56.1, longitude=40.4)
+        assert verify_source(place, row).status != 'accepted'
 
 
 @pytest.mark.parametrize('title', [
@@ -225,11 +232,12 @@ def test_numbered_radio_center_sources_appear_in_confirmed_report():
                  latitude=55.70, longitude=38.20),
     ]
     report = _reports_verification._refilter_report({'items': candidates, 'photos': []}, place)
-    assert report['items'] == candidates
+    assert report['items'] == [dict(row, verification_status='accepted', verified=True)
+                               for row in candidates]
     assert all(row['status'] == 'accepted' for row in report['verification']['sources'])
 
 
-def test_generic_factory_matches_exact_named_neighborhood_but_not_city_only():
+def test_generic_factory_neighborhood_needs_primary_evidence():
     place = {
         'name': 'Небольшой заброшенный завод',
         'full_address': 'Дальняя улица, Керамик, Балашиха, городской округ Балашиха, Московская область',
@@ -239,7 +247,7 @@ def test_generic_factory_matches_exact_named_neighborhood_but_not_city_only():
                         url='https://urban3p.ru/object28395')
     city_only_source = item('Заброшенный завод в Балашихе',
                             url='https://example.org/balashikha-factory')
-    assert verify_source(place, local_source).status == 'accepted'
+    assert verify_source(place, local_source).status == 'unconfirmed'
     assert verify_source(place, city_only_source).status == 'unconfirmed'
     photo = {
         'title': local_source['title'],
@@ -249,6 +257,10 @@ def test_generic_factory_matches_exact_named_neighborhood_but_not_city_only():
         'query': local_source['url'],
     }
     report = verify_report({'items': [local_source], 'photos': [photo]}, place, [])
+    assert report['items'] == []
+    assert report['photos'] == []
+    # Explicitly linking the object supplies the missing identity evidence.
+    report = verify_report({'items': [local_source], 'photos': [photo]}, place, [local_source['url']])
     assert report['items'] == [local_source]
     assert report['photos'] == [photo]
 
@@ -287,7 +299,9 @@ def test_new_report_and_cached_report_share_the_gate(monkeypatch):
 
 def test_search_results_are_audited_and_unverified_pages_are_not_scraped(monkeypatch):
     wrong = item('Убежище, Москва, Дубровская улица', score=1, query='убежище')
-    monkeypatch.setattr(_search_client, '_search_soft', lambda *args: (wrong,) if args[-1] == 'general' else ())
+    monkeypatch.setattr(_search_client, '_search_capture',
+                        lambda url, origin, query, category, pageno=1: ((wrong,) if category == 'general' else (), True))
+    monkeypatch.setattr(_reports_assembly._wikimapia_discovery, 'discover_photos', lambda *args, **kwargs: [])
     monkeypatch.setattr(_sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
     monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])
     monkeypatch.setattr(_providers_vk, 'vk_sources_for_links', lambda *args, **kwargs: [])
@@ -357,19 +371,20 @@ def test_compound_camp_name_accepts_matching_map_gallery(name):
     assert verify_source(place, row).status == 'unconfirmed'
 
 
-def test_camp_real_map_offset_and_structured_district_address():
+@pytest.mark.parametrize('region', ['Московская область', 'Владимирская область'])
+def test_camp_real_map_offset_and_structured_district_address(region):
     from infrastructure.osint.sources.identity import locality_cues
     place = dict(name='Пионерлагерь «Голубой Факел»', latitude=55.323611,
-                 longitude=37.778627, full_address='Красное, городской округ Домодедово, Московская область')
+                 longitude=37.778627, full_address=f'Красное, городской округ Домодедово, {region}')
     url = 'https://yandex.com/maps/org/pionerskiy_lager_goluboy_fakel/170329852852/'
     row = primary(item('Пионерский лагерь Голубой факел', url=url),
                   latitude=55.32419, longitude=37.779987,
-                  address='Московская область, Домодедово, микрорайон Белые Столбы, территория Радуга')
-    assert locality_cues(place['full_address']) == {'домодедово'}
+                  address=f'{region}, Домодедово, микрорайон Белые Столбы, территория Радуга')
+    assert 'домодедово' in locality_cues(place['full_address'])
     assert verify_source(place, row).status == 'accepted'
-    row['page_identity']['address'] = 'Московская область, городской округ Клин'
+    row['page_identity']['address'] = f'{region}, городской округ Клин'
     assert verify_source(place, row).status == 'unconfirmed'
-    row['page_identity']['address'] = 'Московская область, Домодедово'
+    row['page_identity']['address'] = f'{region}, Домодедово'
     row['page_identity']['latitude'] = 56.0
     assert verify_source(place, row).status == 'rejected'
 
@@ -430,7 +445,7 @@ def test_named_airfield_source_matches_within_large_site_bounds():
     assert verify_source(place, source).status == 'unconfirmed'
 
 
-def test_accepted_exact_title_wikimapia_candidate_still_fetches_coordinates(monkeypatch):
+def test_unconfirmed_generic_wikimapia_candidate_fetches_coordinates(monkeypatch):
     place = {
         'name': 'Заброшенный детский сад',
         'category': 'разное',
@@ -446,7 +461,7 @@ def test_accepted_exact_title_wikimapia_candidate_still_fetches_coordinates(monk
         'latitude': 56.1870754,
         'longitude': 37.5090153,
     }
-    assert verify_source(place, candidate).status == 'accepted'
+    assert verify_source(place, candidate).status == 'unconfirmed'
     monkeypatch.setattr(osint_evidence, '_fetch', lambda _url: identity)
 
     enriched = osint_evidence.enrich_candidates(place, [candidate], [])
@@ -506,9 +521,10 @@ def test_openly_licensed_wikipedia_photo_is_added_from_search_result(monkeypatch
         'score': 0,
     }
     monkeypatch.setattr(
-        _search_client, '_search_soft',
-        lambda _url, _origin, _query, category: (candidate,) if category == 'general' else (),
+        _search_client, '_search_capture',
+        lambda _url, _origin, _query, category, pageno=1: ((candidate,) if category == 'general' else (), True),
     )
+    monkeypatch.setattr(_reports_assembly._wikimapia_discovery, 'discover_photos', lambda *args, **kwargs: [])
     monkeypatch.setattr(_sources_evidence, 'enrich_candidates',
                         lambda _place, rows, _refs, **kwargs: [dict(row, page_identity=identity) for row in rows])
     monkeypatch.setattr(_photos_collection, 'description_photos_for_links', lambda *args, **kwargs: [])

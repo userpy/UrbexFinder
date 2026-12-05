@@ -67,6 +67,7 @@ def radio_center_numbers(value) -> set[str]:
     patterns = (
         r"\bрадиоцентр[а-я]*\s*(?:№|номер)?\s*(\d+)\b",
         r"\b(\d+)\s*(?:-?(?:й|ый|ой))?\s+радиоцентр[а-я]*\b",
+        r"\bтеперь\s+(\d+)\s*(?:-?(?:й|ый|ой))?\s*\)\s*радиоцентр[а-я]*\b",
     )
     return {num for pattern in patterns for num in re.findall(pattern, text)}
 
@@ -217,7 +218,9 @@ def _search_names(place: dict) -> tuple[str, list[str]]:
 
 
 def place_location(place: dict) -> tuple[str, str]:
-    region = search_text(place.get('region'), max_len=90)
+    raw_region = search_text(place.get('region'), max_len=2000)
+    match = _QG_REGION.search(raw_region)
+    region = match.group(0) if match else search_text(raw_region, max_len=90)
     full = search_text(place.get('full_address') or place.get('address'), max_len=2000)
     if not region:
         m = _QG_REGION.search(full)
