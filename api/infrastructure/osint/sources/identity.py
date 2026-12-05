@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v24. Shared source and photo identity verification.
+v25. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -20,7 +20,7 @@ import re
 
 from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
 
-VERSION = 24
+VERSION = 25
 
 # Names common to many sites must not be accepted without a precise cue.
 _COMMON_NAMES = set("""
@@ -329,9 +329,16 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
     # Card aliases can match the source name, but never replace the primary
     # object's number, type, address or coordinates in the conflict checks.
     place_name = profile.matching_name(title)
-    if (metres is not None and metres <= 100 and exact_place_title(place_name, title)
+    # Catalog titles can expand a short card name (e.g. «Дом культуры» with
+    # its name and former owner). A complete multiword phrase plus primary
+    # coordinates survives report rechecks without a synthetic reference URL.
+    # Hard identity/address conflicts have already been rejected above.
+    coordinate_name_match = (exact_place_title(place_name, title)
+                             or (len(name_cues(place_name)) >= 2
+                                 and _title_has_name_phrase(place_name, title)))
+    if (metres is not None and metres <= 100 and coordinate_name_match
             and _is_dedicated_catalog_object(key)):
-        return Decision("accepted", ("Совпали полное название и координаты объекта",),
+        return Decision("accepted", ("Совпали название и координаты объекта",),
                         ("name", "coordinates"))
 
     cues = name_cues(place_name)

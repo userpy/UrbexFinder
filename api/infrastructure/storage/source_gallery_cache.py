@@ -31,7 +31,7 @@ class SourceGalleryCache:
         data = json.dumps(context, sort_keys=True, default=lambda value:
                           sorted(value) if isinstance(value, (set, frozenset)) else str(value))
         # Bump the namespace when source verification rules change.
-        return f'source-galleries/v1/{sha256(data.encode()).hexdigest()}.json'
+        return f'source-galleries/v2/{sha256(data.encode()).hexdigest()}.json'
 
     def _remember(self, key, entry):
         with self.lock:

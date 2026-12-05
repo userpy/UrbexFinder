@@ -29,6 +29,26 @@ def test_tile_address_and_nearby_primary_metadata():
     assert rows[0]['distance'] < 30
 
 
+def test_map_language_markers_are_bytes_not_utf8(monkeypatch):
+    # Real Moscow tiles contain language IDs >= 96, encoded as ID + 32.
+    # A distant object's translations must not break the nearby gallery.
+    body = TILE.encode() + (
+        b'42|1|0,100,0,100|1||\x84Moscow\x1f\x81Moscow|1|p\n'
+    )
+    mock_transport(monkeypatch, lambda request: httpx.Response(200, content=body))
+    rows = maps.nearby_places(dict(zip(('latitude', 'longitude'), POINT)))
+    assert len(rows) == 1
+    assert rows[0]['title'] == 'Узел связи'
+
+
+def test_map_can_read_utf8_title_after_high_byte_language_marker(monkeypatch):
+    body = TILE.encode().replace('!Узел связи\x1f Communication centre'.encode(),
+                               b'\x84' + 'Центр связи'.encode())
+    mock_transport(monkeypatch, lambda request: httpx.Response(200, content=body))
+    rows = maps.nearby_places(dict(zip(('latitude', 'longitude'), POINT)))
+    assert rows[0]['title'] == 'Центр связи'
+
+
 def test_tile_bounds_reject_invalid_rows_and_keep_valid_objects():
     body = TILE + ('42|1|nan,3,4,5|1||!Invalid|1|p\n'
                    '43|1|9999999999,9999999999,0,1|1||!Invalid|1|p\n'

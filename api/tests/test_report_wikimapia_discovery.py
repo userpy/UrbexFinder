@@ -5,6 +5,7 @@ from time import time
 import pytest
 
 from infrastructure.osint.providers import wikimapia_discovery as discovery
+from infrastructure.osint.providers.wikimapia_discovery import discover_photos as real_discover_photos
 from infrastructure.osint.report_runtime import ReportRuntime, report_events
 from infrastructure.osint.reports import assembly, cache, repository
 from test_osint_search_passes import search_backend
@@ -25,6 +26,58 @@ PHOTOS = [{
         'latitude': 55.7360613, 'longitude': 36.5741662,
     },
 } for n in range(20, 27)]
+
+
+MEDIK = {
+    'id': 49500, 'name': 'Заброшенный Дом культуры', 'description': '',
+    'latitude': 55.74312, 'longitude': 37.39691, 'category': 'Дом культуры',
+    'full_address': 'Дом культуры "Медик", 9 к2, улица Академика Павлова, район Кунцево, Москва',
+}
+MEDIK_URL = 'https://wikimapia.org/1919850/ru/'
+MEDIK_IDENTITY = {
+    'source_key': 'wikimapia.org:1919850',
+    'title': 'Заброшенный дом культуры «Медик» Центральной клинической больницы',
+    'latitude': 55.743128, 'longitude': 37.3970183,
+}
+
+
+def test_culture_house_gallery_survives_shared_report_reverification(search_backend, monkeypatch):
+    from infrastructure.osint.photos.source_gallery import source_photos
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    search_backend(lambda params: [])
+    monkeypatch.setattr(discovery, 'discover_photos', real_discover_photos)
+    discovery._cache.clear()
+    images = [dict(photo, source_url=MEDIK_URL, query=MEDIK_URL,
+                   title=MEDIK_IDENTITY['title'], page_identity=MEDIK_IDENTITY)
+              for photo in PHOTOS]
+    monkeypatch.setattr(discovery, 'nearby_places', lambda place: [dict(MEDIK_IDENTITY, url=MEDIK_URL)])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *args: deepcopy(images))
+    try:
+        report = assembly.build_osint_report('https://search', '', MEDIK)
+        assert report['photos_total'] == 7
+        assert report['confirmed_items'][0]['url'] == MEDIK_URL
+        for _ in range(2):
+            report = _refilter_report(report, MEDIK)
+            assert [photo['image_url'] for photo in report['photos']] == [photo['image_url'] for photo in images]
+        assert source_photos(MEDIK, report_loader=lambda place: report) == report['photos']
+    finally:
+        discovery._cache.clear()
+
+
+@pytest.mark.parametrize('changes', [
+    {'latitude': 55.745},  # More than 100 m away, even with the same title.
+    {'latitude': None},
+    {'title': 'Дом заведующего отделением культуры'},
+    {'address': 'улица Ленина, 9, Москва'},
+    {'source_key': 'wikimapia.org:999'},
+])
+def test_culture_house_gallery_still_requires_matching_primary_evidence(changes):
+    from infrastructure.osint.reports.verification import _verify_report
+
+    photo = dict(PHOTOS[0], source_url=MEDIK_URL, query=MEDIK_URL,
+                 page_identity=dict(MEDIK_IDENTITY, **changes))
+    assert _verify_report({'photos': [photo]}, MEDIK)['photos'] == []
 
 
 @pytest.mark.parametrize('unconfirmed_gallery', [False, True])

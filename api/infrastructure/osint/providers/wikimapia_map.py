@@ -54,34 +54,45 @@ def _fetch_tile(path):
                     body.extend(chunk)
                     if len(body) > 1_000_000:
                         raise ValueError('Map response too large')
-                return body.decode('utf-8')
+                # Translation prefixes are raw language-ID bytes, not UTF-8.
+                # Decode title text only after separating those prefixes.
+                return bytes(body)
     raise ValueError('Too many map redirects')
 
 
 def _parse_tile(body, point):
-    lines = body.splitlines()
-    if not lines or not re.fullmatch(r'0[0-3]*\|[01]\|\d+', lines[0]):
+    if isinstance(body, str):
+        body = body.encode('utf-8')
+    lines = body.split(b'\n')
+    if not lines or not re.fullmatch(rb'0[0-3]*\|[01]\|\d+', lines[0]):
         raise ValueError('Invalid map response')
     result = []
     # Split on newline only: title translations use the ASCII unit separator.
-    for line in body.split('\n')[1:]:
-        fields = line.split('|', 7)
+    for line in lines[1:]:
+        fields = line.split(b'|', 7)
         if len(fields) < 7 or not fields[0].isdigit():
             continue
         try:
-            left, right, bottom, top = (int(n) / 1e7 for n in fields[2].split(','))
+            left, right, bottom, top = (int(n) / 1e7 for n in fields[2].split(b','))
             if not (-180 <= left <= right <= 180 and -90 <= bottom <= top <= 90):
                 continue
             identity = {'latitude': (bottom + top) / 2, 'longitude': (left + right) / 2}
             metres = distance(point, coordinates(identity))
             if metres > 100:
                 continue
-            titles = {ord(t[0]) - 32: t[1:] for t in fields[5].split('\x1f') if len(t) > 1}
+            titles = {}
+            for translation in fields[5].split(b'\x1f'):
+                if len(translation) > 1:
+                    try:
+                        titles[translation[0] - 32] = translation[1:].decode('utf-8')
+                    except UnicodeDecodeError:
+                        continue
             title = titles.get(1) or titles.get(0) or next(iter(titles.values()), '')
             if not title:
                 continue
-            result.append(dict(identity, source_key='wikimapia.org:' + fields[0],
-                               url=f'https://wikimapia.org/{fields[0]}/ru/', title=title,
+            object_id = fields[0].decode('ascii')
+            result.append(dict(identity, source_key='wikimapia.org:' + object_id,
+                               url=f'https://wikimapia.org/{object_id}/ru/', title=title,
                                distance=metres))
         except (ValueError, TypeError):
             continue
