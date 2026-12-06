@@ -1,6 +1,6 @@
-import type { NextConfig } from "next";
-const config: NextConfig = {
-  output: "standalone",
+// @ts-check
+/** @type {import("next").NextConfig} */
+const config = {
   experimental: {
     // OSINT report can wait on SearXNG; default rewrite proxy is 30s.
     proxyTimeout: 120_000,

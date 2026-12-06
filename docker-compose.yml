@@ -140,11 +140,14 @@ services:
     environment:
       API_INTERNAL_URL: ${API_INTERNAL_URL}
       EXPORT_PUBLIC_ORIGIN: ${URBEX_ORIGIN}
+      LOKI_URL: http://loki:3100/loki/api/v1/push
     ports:
     - 0.0.0.0:3100:3100
     depends_on:
       api:
         condition: service_healthy
+      loki:
+        condition: service_started
     healthcheck:
       test:
       - CMD
