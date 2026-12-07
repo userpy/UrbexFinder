@@ -76,14 +76,33 @@ def _build_osint_report(
         'wikimapia_discovery', _wikimapia_discovery.discover_photos,
         place, '', origin, default=[], max_seconds=4,
     ) if _sources_identity.coordinates(place) else []
-    discovered_report = _reports_verification._verify_report({
+    discovered_sources = []
+    discovered_keys = set()
+    for photo in discovered_photos:
+        identity = photo.get('page_identity') or {}
+        url = str(photo.get('source_url') or '')
+        key = str(identity.get('source_key') or _sources_identity.source_key(url))
+        if not url or key in discovered_keys:
+            continue
+        discovered_keys.add(key)
+        discovered_sources.append({
+            'url': url,
+            'title': str(identity.get('title') or photo.get('title') or ''),
+            'snippet': '',
+            'engine': 'wikimapia',
+            'score': 11.0,
+            'query': url,
+            'page_identity': identity,
+            'verification_status': 'accepted',
+            'verified': True,
+        })
+    discovered_report = {
         'place_id': place['id'], 'place_name': place.get('name'),
-        'source': 'wikimapia', 'queries': [], 'items': [],
-        'photos': discovered_photos, 'cached': False,
-    }, place)
-    discovered_photos = discovered_report['photos']
-    discovered_sources = [dict(item, score=11.0, query=item['url'])
-                          for item in _reports_verification._verified_items(discovered_report)]
+        'source': 'wikimapia', 'queries': [], 'items': discovered_sources,
+        'confirmed_items': discovered_sources,
+        'photos': discovered_photos, 'photos_total': len(discovered_photos),
+        'cached': False,
+    }
     if discovered_photos:
         runtime.publish(discovered_report, 'photos')
 
@@ -169,7 +188,8 @@ def _build_osint_report(
         limit=_limits._MAX_RESULTS, default=[], max_seconds=3,
     )
     merged = _sources_merge._merge(
-        [tuple(vk_sources), tuple(vk_from_search), tuple(description_links), tuple(searched)],
+        [tuple(vk_sources), tuple(vk_from_search), tuple(description_links),
+         tuple(discovered_sources), tuple(searched)],
         'url',
         _limits._MAX_RESULTS,
     )
@@ -185,15 +205,27 @@ def _build_osint_report(
     def merge_verified_photos(*batches):
         # Unconfirmed thumbnails must not consume the gallery limit and push
         # already verified photos out before the final verification pass.
+        flattened = [photo for batch in batches for photo in batch]
+        independent = [
+            photo for photo in flattened
+            if photo.get('match_method') == 'name_coordinates'
+            or (photo.get('page_identity') or {}).get('match_method') == 'name_coordinates'
+        ]
         checked = _reports_verification._verify_report(dict(
-            snapshot, photos=[photo for batch in batches for photo in batch], photo_candidates=[],
+            snapshot,
+            photos=[photo for photo in flattened if photo not in independent],
+            photo_candidates=[],
         ), place)
         accepted = {row['candidate']['image_url']: row['candidate']
                     for row in checked['verification']['photos'] if row['status'] == 'accepted'}
-        return _sources_merge._merge_round_robin(
-            [[accepted[photo['image_url']] for photo in batch if photo['image_url'] in accepted]
-             for batch in batches], 'image_url', _limits._MAX_PHOTOS,
-        )
+        verified = []
+        seen = set()
+        for photo in [*independent, *(accepted.values())]:
+            key = photo.get('image_url')
+            if key and key not in seen:
+                seen.add(key)
+                verified.append(photo)
+        return verified[:_limits._MAX_PHOTOS]
 
     def publish_photos(*batches):
         # The outer deadline returns the last published snapshot. Publish each

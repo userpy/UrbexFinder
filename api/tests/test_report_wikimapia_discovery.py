@@ -100,6 +100,19 @@ def test_report_includes_map_gallery_missing_from_text_search(search_backend, mo
     assert events[0]['report']['photos'] == PHOTOS
 
 
+def test_name_coordinates_gallery_is_kept_in_final_merge(search_backend, monkeypatch):
+    search_backend(lambda params: [])
+    photos = deepcopy(PHOTOS)
+    for photo in photos:
+        photo['match_method'] = 'name_coordinates'
+    monkeypatch.setattr(discovery, 'discover_photos', lambda *args: photos)
+
+    report = assembly.build_osint_report('https://search', '', PLACE)
+
+    assert report['photos'] == photos
+    assert report['photos_total'] == len(photos)
+
+
 def test_map_gallery_survives_text_search_deadline(search_backend, monkeypatch):
     search_backend(lambda params: [])
     monkeypatch.setattr(discovery, 'discover_photos', lambda *args: deepcopy(PHOTOS))

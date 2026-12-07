@@ -683,50 +683,59 @@ function OsintReportDialog({
               </section>
             )}
             {report.place_facts && (
-              <section className="osint-place-facts" aria-label="Названия и организации">
-                <div>
-                  <h3>Другие названия</h3>
-                  {report.place_facts.alternate_names.length > 0 ? (
-                      <ul>
-                        {report.place_facts.alternate_names.map((fact, index) => (
-                          <li key={`${fact.name}-${fact.source_url}-${index}`}>
-                            <strong>{fact.name}</strong>
-                            {fact.source === "card" ? (
-                              <span className="osint-fact-source">Указано в карточке</span>
-                            ) : (
+              <details className="osint-place-facts">
+                <summary>
+                  <span>Названия/организации</span>
+                  <span className="osint-place-fact-counts" aria-label="Количество найденных сведений">
+                    <span title="Названия">{report.place_facts.alternate_names.length}</span>
+                    <span title="Организации">{report.place_facts.organizations.length}</span>
+                  </span>
+                </summary>
+                <div className="osint-place-fact-content">
+                  <div>
+                    <h3>Другие названия</h3>
+                    {report.place_facts.alternate_names.length > 0 ? (
+                        <ul>
+                          {report.place_facts.alternate_names.map((fact, index) => (
+                            <li key={`${fact.name}-${fact.source_url}-${index}`}>
+                              <strong>{fact.name}</strong>
+                              {fact.source === "card" ? (
+                                <span className="osint-fact-source">Указано в карточке</span>
+                              ) : (
+                                <a href={fact.source_url} target="_blank" rel="noopener noreferrer">
+                                  {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                              )}
+                              {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
+                            </li>
+                          ))}
+                        </ul>
+                    ) : (
+                      <p className="muted">Подтверждённых альтернативных названий не найдено.</p>
+                    )}
+                  </div>
+                  <div>
+                    <h3>Организации и принадлежность</h3>
+                    {report.place_facts.organizations.length > 0 ? (
+                        <ul>
+                          {report.place_facts.organizations.map((fact, index) => (
+                            <li key={`${fact.source_url}-${fact.excerpt}-${index}`}>
+                              <span className="osint-fact-relationship">
+                                {fact.relationship === "former" ? "Ранее" : fact.relationship === "current" ? "Сейчас" : "Период не уточнён"}
+                              </span>
                               <a href={fact.source_url} target="_blank" rel="noopener noreferrer">
                                 {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
                               </a>
-                            )}
-                            {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
-                          </li>
-                        ))}
-                      </ul>
-                  ) : (
-                    <p className="muted">Подтверждённых альтернативных названий не найдено.</p>
-                  )}
+                              {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
+                            </li>
+                          ))}
+                        </ul>
+                    ) : (
+                      <p className="muted">Подтверждённых сведений об организациях не найдено.</p>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <h3>Организации и принадлежность</h3>
-                  {report.place_facts.organizations.length > 0 ? (
-                      <ul>
-                        {report.place_facts.organizations.map((fact, index) => (
-                          <li key={`${fact.source_url}-${fact.excerpt}-${index}`}>
-                            <span className="osint-fact-relationship">
-                              {fact.relationship === "former" ? "Ранее" : fact.relationship === "current" ? "Сейчас" : "Период не уточнён"}
-                            </span>
-                            <a href={fact.source_url} target="_blank" rel="noopener noreferrer">
-                              {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
-                            </a>
-                            {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
-                          </li>
-                        ))}
-                      </ul>
-                  ) : (
-                    <p className="muted">Подтверждённых сведений об организациях не найдено.</p>
-                  )}
-                </div>
-              </section>
+              </details>
             )}
             <div className="osint-tabs" role="tablist" aria-label="Разделы отчёта">
               <button

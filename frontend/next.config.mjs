@@ -4,6 +4,7 @@ const config = {
   experimental: {
     // OSINT report can wait on SearXNG; default rewrite proxy is 30s.
     proxyTimeout: 120_000,
+    agentUpgrade: "security",
   },
   async rewrites() {
     return {

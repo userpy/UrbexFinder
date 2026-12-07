@@ -151,6 +151,39 @@ def test_search_title_need_not_contain_every_word_when_page_confirms_identity(mo
     assert discovery.discover_photos(PLACE, 'http://search', '') == [photo()]
 
 
+def test_sanatorium_brand_suffix_matches_map_object_within_coordinate_gate(monkeypatch):
+    place = {
+        'id': 116,
+        'name': 'Санаторий "Отрадное" МЕДСИ',
+        'latitude': 55.867128,
+        'longitude': 37.305237,
+        'full_address': 'Конная улица, Отрадное',
+    }
+    identity = {
+        'source_key': 'wikimapia.org:7996932',
+        'url': 'https://wikimapia.org/7996932/ru/',
+        'title': 'Санаторий «Отрадное-1»',
+        'latitude': 55.86760595,
+        'longitude': 37.30553625,
+    }
+    monkeypatch.setattr(discovery, 'nearby_places', lambda _place: [identity])
+    fetched = []
+    def galleries(links, limit):
+        fetched.extend(links)
+        return [{
+            'engine': 'wikimapia',
+            'source_url': identity['url'],
+            'query': identity['url'],
+            'image_url': 'https://photos.wikimapia.org/p/00/02/04/83/74_big.jpg',
+            'thumbnail_url': 'https://photos.wikimapia.org/p/00/02/04/83/74_75.jpg',
+            'page_identity': dict(identity),
+        }]
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', galleries)
+    photos = discovery.discover_photos(place, '', '')
+    assert fetched == [{'url': identity['url']}]
+    assert photos
+
+
 def test_simplified_name_is_verified_against_page_and_coordinates(monkeypatch):
     place = dict(PLACE, name='Полузаброшенный узел связи', category='разное')
     image = photo(title='Узел связи')

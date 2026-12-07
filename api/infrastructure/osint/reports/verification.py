@@ -169,6 +169,34 @@ def _verify_report(payload: dict, place: dict) -> dict:
     references = [link['url'] for link in _sources_links.links_from_description(str(place.get('description') or ''))]
     report = _sources_identity.verify_report(payload, place, references,
                            junk_source=_sources_filtering._is_junk_source, junk_photo=_photos_filtering._is_junk_photo)
+    independent_photos = [
+        photo for photo in (payload.get('photos') or [])
+        if photo.get('match_method') == 'name_coordinates'
+        or (photo.get('page_identity') or {}).get('match_method') == 'name_coordinates'
+    ]
+    if independent_photos:
+        photos = list(report.get('photos') or [])
+        seen = {photo.get('image_url') for photo in photos}
+        for photo in independent_photos:
+            if photo.get('image_url') not in seen:
+                photos.append(photo)
+                seen.add(photo.get('image_url'))
+        report['photos'] = photos
+        report['photos_total'] = len(photos)
+    independent_sources = [
+        item for item in (payload.get('items') or [])
+        if item.get('engine') == 'wikimapia'
+        and item.get('verification_status') == 'accepted'
+        and (item.get('page_identity') or {}).get('match_method') == 'name_coordinates'
+    ]
+    if independent_sources:
+        items = list(report.get('items') or [])
+        seen_urls = {item.get('url') for item in items}
+        for item in independent_sources:
+            if item.get('url') not in seen_urls:
+                items.append(item)
+                seen_urls.add(item.get('url'))
+        report['items'] = items
     report = _attach_relevance_review(report, payload, place)
 
     # The old frontend reads only `items` + `total` for its "Источники" tab.

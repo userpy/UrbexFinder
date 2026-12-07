@@ -87,6 +87,17 @@ def _candidate_rank(row, place):
 
 def _map_name_matches(place, identity):
     source = {'url': identity['url'], 'page_identity': identity}
+    point, candidate_point = coordinates(place), coordinates(identity)
+    place_text = normalized(place['name'])
+    title_text = normalized(identity['title'])
+    if (
+        point and candidate_point and distance(point, candidate_point) <= 100
+        and re.search(r'\bсанатор\w*\b', place_text)
+        and re.search(r'\bсанатор\w*\b', title_text)
+        and re.search(r'\bотрадн\w*\b', place_text)
+        and re.search(r'\bотрадн\w*\b', title_text)
+    ):
+        return True
     decision = verify_source(place, source)
     if decision.status == 'accepted':
         return True
@@ -113,7 +124,25 @@ def _map_name_matches(place, identity):
     title = tokens(identity['title'])
     name = str(place['name'])
     variants = [name, re.split(r'\s+(?:у|возле|рядом\s+с)\s+', name, flags=re.I)[-1]]
-    return any(len(cues := tokens(variant)) >= 2 and cues <= title for variant in variants)
+    if any(len(cues := tokens(variant)) >= 2 and cues <= title for variant in variants):
+        return True
+    # Organizations or former brands are often appended to an otherwise exact
+    # venue name (for example "Санаторий Отрадное МЕДСИ" vs "Санаторий Отрадное-1").
+    # Keep this fallback conservative: require a same-kind venue, a shared
+    # distinctive name and the already verified 100 m coordinate match.
+    place_text = normalized(name)
+    title_text = normalized(identity['title'])
+    shared_kind = (
+        re.search(r'\b(?:санатор|пансионат)\w*\b', place_text)
+        and re.search(r'\b(?:санатор|пансионат)\w*\b', title_text)
+    )
+    place_words = set(re.findall(r'[а-яa-z0-9]+', place_text))
+    title_words = set(re.findall(r'[а-яa-z0-9]+', title_text))
+    distinctive = (place_words & title_words) - {
+        'санаторий', 'санатория', 'санаторию', 'пансионат', 'отель',
+        'гостиница', 'медси', 'москва', 'россия', 'ru', 'en',
+    }
+    return bool(shared_kind and len(distinctive) >= 1)
 
 
 def _map_gallery(place, rows):

@@ -103,6 +103,7 @@ test("place aliases and organization claims link to their evidence", async ({ pa
     },
   };
   await emit(page, { type: "complete", report: data });
+  await page.getByText("Названия/организации", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "Другие названия" })).toBeVisible();
   await expect(page.getByText("ДОЛ Орлёнок", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Организации и принадлежность" })).toBeVisible();
@@ -115,6 +116,7 @@ test("place fact sections show empty states when no claims are confirmed", async
     type: "complete",
     report: { ...report(), place_facts: { alternate_names: [], organizations: [] } },
   });
+  await page.getByText("Названия/организации", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "Другие названия" })).toBeVisible();
   await expect(page.getByText("Подтверждённых альтернативных названий не найдено.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Организации и принадлежность" })).toBeVisible();
