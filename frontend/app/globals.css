@@ -532,6 +532,8 @@ body {
 
 .osint-verification{border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px}.osint-verification summary{cursor:pointer;color:var(--muted)}.osint-verification[open] summary{margin-bottom:10px}.osint-result-list .osint-verification-reason{color:#a9c8b8}
 
+.osint-place-facts{display:grid;gap:14px;padding:0 0 14px;border-bottom:1px solid var(--border)}.osint-place-facts h3{margin:0 0 8px;font-size:13px}.osint-place-facts ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}.osint-place-facts li{display:grid;gap:4px;font-size:12px}.osint-place-facts a{display:inline-flex;align-items:center;gap:4px;width:fit-content;color:var(--accent);overflow-wrap:anywhere}.osint-place-facts blockquote{margin:2px 0 0;padding-left:9px;border-left:2px solid var(--border);color:var(--muted);line-height:1.5}.osint-fact-source,.osint-fact-relationship{width:fit-content;color:var(--muted);font-size:11px}
+
 .stored-image-status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); font-size: 12px; }
 .stored-image-preview-label { position: absolute; bottom: 12px; left: 12px; padding: 4px 8px; border-radius: 4px; background: #10161bcc; color: white; font-size: 12px; }
 

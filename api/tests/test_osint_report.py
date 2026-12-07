@@ -13,6 +13,7 @@ import infrastructure.osint.providers.vk as _providers_vk
 import infrastructure.osint.providers.yandex_maps as _providers_yandex_maps
 import infrastructure.osint.providers.youtube as _providers_youtube
 import infrastructure.osint.reports.assembly as _reports_assembly
+import infrastructure.osint.reports.facts as _reports_facts
 import infrastructure.osint.reports.verification as _reports_verification
 import infrastructure.osint.search.client as _search_client
 import infrastructure.osint.search.queries as _search_queries
@@ -27,6 +28,27 @@ from conftest import register, PLACE
 from test_elasticsearch import insert
 
 from infrastructure.osint.reports.assessment import assess_osint_items
+
+
+def test_place_facts_include_card_aliases_and_source_linked_claims():
+    facts = _reports_facts.place_facts(
+        {'name': 'Лагерь Заря', 'aliases': ['ДОЛ Заря']},
+        [{
+            'title': 'История лагеря',
+            'url': 'https://example.org/history',
+            'snippet': (
+                'Учреждение ранее называлось «Орлёнок». До 1990 года объект принадлежал '
+                'заводу «Салют», сейчас находится на балансе администрации района.'
+            ),
+        }],
+    )
+
+    assert [row['name'] for row in facts['alternate_names']] == ['ДОЛ Заря', 'Орлёнок']
+    assert facts['alternate_names'][0]['source'] == 'card'
+    assert facts['alternate_names'][1]['source_url'] == 'https://example.org/history'
+    assert [row['relationship'] for row in facts['organizations']] == ['former', 'current']
+    assert all(row['source_url'] == 'https://example.org/history' for row in facts['organizations'])
+    assert all(row['excerpt'] for row in facts['organizations'])
 
 
 def test_osint_assessment_security_and_condition_signals():

@@ -88,6 +88,28 @@ test("sources appear before photos arrive", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Обновить отчёт" })).toBeVisible();
 });
 
+test("place aliases and organization claims link to their evidence", async ({ page }) => {
+  const data = {
+    ...report(),
+    place_facts: {
+      alternate_names: [{
+        name: "ДОЛ Орлёнок", source: "report", source_title: "История лагеря",
+        source_url: "https://example.org/history", excerpt: "Ранее назывался «Орлёнок».",
+      }],
+      organizations: [{
+        relationship: "former", source_title: "История лагеря",
+        source_url: "https://example.org/history", excerpt: "Ранее принадлежал заводу «Салют».",
+      }],
+    },
+  };
+  await emit(page, { type: "complete", report: data });
+  await expect(page.getByRole("heading", { name: "Другие названия" })).toBeVisible();
+  await expect(page.getByText("ДОЛ Орлёнок", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Организации и принадлежность" })).toBeVisible();
+  await expect(page.getByText("Ранее принадлежал заводу «Салют».")).toBeVisible();
+  await expect(page.getByRole("link", { name: "История лагеря" }).first()).toHaveAttribute("href", "https://example.org/history");
+});
+
 test("Instagram badges identify sources and photos and link to the original post", async ({ page }) => {
   const url = "https://www.instagram.com/p/AbC123/";
   const data = report("Публикация Instagram", [{ ...photo("c"), source_url: url, title: "Фото · Instagram" }]);
