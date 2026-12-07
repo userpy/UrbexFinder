@@ -587,7 +587,8 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
     photo_choices: dict[str, dict] = {}
     reference_keys = {source_key(url) for url in reference_urls} - {""}
     gallery_engines = {"wikimapia", "geocache", "vk", "urban3p", "swalker", "web_page",
-                       "planetadorog", "caves", "urbexstalker", "dzen", "yandex_maps", "youtube", "rutube", "instagram"}
+                       "planetadorog", "caves", "urbexstalker", "urban_explorer", "stalkeri",
+                       "minstroyrf", "dzen", "yandex_maps", "youtube", "rutube", "instagram"}
     trust_order = {"rejected": 0, "unconfirmed": 1, "accepted": 2}
     for photo in photos:
         image_url = str(photo.get("image_url") or "")
@@ -624,7 +625,8 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
                            and photo.get('gallery_scope') == 'primary'
                            and photo.get('gallery_source_key') == parent
                            and bool(instagram_image_url(image_url)))
-            if photo.get("engine") in {"web_page", "planetadorog", "caves", "urbexstalker"}:
+            if photo.get("engine") in {"web_page", "planetadorog", "caves", "urbexstalker",
+                                       "urban_explorer", "stalkeri", "minstroyrf"}:
                 gallery = gallery and (photo.get("gallery_scope") == "primary" or catalog_gallery_matches(photo))
             if gallery:
                 decision = Decision("accepted", ("Фото из галереи подтверждённого источника",), ("gallery", parent))

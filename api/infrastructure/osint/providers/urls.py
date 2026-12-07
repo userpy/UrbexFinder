@@ -105,6 +105,26 @@ def _vk_path(url: str) -> str:
     return path.split('?', 1)[0]
 
 
+_URBAN_EXPLORER_HOSTS = frozenset({'urban-explorer.ru', 'www.urban-explorer.ru'})
+_STALKERI_HOSTS = frozenset({'stalkeri.com', 'www.stalkeri.com'})
+_MINSTROY_HOSTS = frozenset({'minstroyrf.gov.ru', 'www.minstroyrf.gov.ru'})
+
+
+def _is_stalkeri_url(url: str) -> bool:
+    host = (_urllib_parse.urlparse(url).hostname or '').casefold()
+    return host in _STALKERI_HOSTS
+
+
+def _is_minstroy_url(url: str) -> bool:
+    host = (_urllib_parse.urlparse(url).hostname or '').casefold()
+    return host in _MINSTROY_HOSTS
+
+
+def _is_urban_explorer_url(url: str) -> bool:
+    host = (_urllib_parse.urlparse(url).hostname or '').casefold()
+    return host in _URBAN_EXPLORER_HOSTS
+
+
 _SWALKER_HOSTS = frozenset({'swalker.ru', 'www.swalker.ru', 'swalker.org', 'www.swalker.org'})
 
 
@@ -167,6 +187,7 @@ def _is_specialized_photo_url(url: str) -> bool:
         or _is_urban3p_url(url)
         or _is_ymaps_url(url)
         or _is_swalker_url(url)
+        or _is_urban_explorer_url(url)
         or _is_youtube_url(url)
         or _is_rutube_url(url)
     )

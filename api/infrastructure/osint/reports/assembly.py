@@ -266,7 +266,8 @@ def _build_osint_report(
         engine = str(item.get('engine') or '')
         if engine in (
             'description', 'vk', 'dzen', 'yandex_maps', 'urban3p', 'swalker',
-            'youtube', 'rutube', 'planetadorog', 'caves', 'urbexstalker', 'web_page',
+            'youtube', 'rutube', 'planetadorog', 'caves', 'urbexstalker', 'urban_explorer',
+            'stalkeri', 'minstroyrf', 'web_page',
             'description_page', 'wikimapia',
         ):
             return 0

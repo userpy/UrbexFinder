@@ -11,6 +11,8 @@ _URBEX_SITE_DOMAINS = (
     'stalk-zktmo.ru',
     'stalkersworld.ru',
     'urban-explorer.ru',
+    'stalkeri.com',
+    'minstroyrf.gov.ru',
     'map-stalk-zktmo.ru',
     'urbexstalker.com',
     'urbex-maps.com',
@@ -32,6 +34,6 @@ _URBEX_SITE_QUERY = (
 _URBEX_SITE_TEXT = (
     '(urban3p OR swalker OR caves.ru OR planetadorog OR "планета дорог" '
     'OR stalk-zktmo OR stalkersworld OR urban-explorer OR map-stalk-zktmo '
-    'OR urbexstalker OR urbex-maps OR urbexology OR zuniz OR carte-urbex '
+    'OR urbexstalker OR stalkeri OR minstroyrf OR urbex-maps OR urbexology OR zuniz OR carte-urbex '
     'OR geocaching OR геокешинг OR opencaching OR wikimapia OR pastvu)'
 )

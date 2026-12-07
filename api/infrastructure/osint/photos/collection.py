@@ -10,6 +10,7 @@ import infrastructure.osint.providers.instagram as _providers_instagram
 import infrastructure.osint.providers.rutube as _providers_rutube
 import infrastructure.osint.providers.swalker as _providers_swalker
 import infrastructure.osint.providers.urban3p as _providers_urban3p
+import infrastructure.osint.providers.urban_explorer as _providers_urban_explorer
 import infrastructure.osint.providers.vk as _providers_vk
 import infrastructure.osint.providers.wikimapia as _providers_wikimapia
 import infrastructure.osint.providers.yandex_maps as _providers_yandex_maps
@@ -40,6 +41,7 @@ def site_photos_for_links(
         (_providers_instagram.instagram_photos_for_links, (links, family_limit)),
         (_providers_urban3p.urban3p_photos_for_links, (links, family_limit)),
         (_providers_swalker.swalker_photos_for_links, (links, family_limit)),
+        (_providers_urban_explorer.urban_explorer_photos_for_links, (links, family_limit)),
         (_providers_dzen.dzen_photos_for_links, (links, family_limit)),
         (_providers_yandex_maps.yandex_maps_photos_for_links, (links, family_limit)),
         (_providers_youtube.youtube_photos_for_links, (links, family_limit)),

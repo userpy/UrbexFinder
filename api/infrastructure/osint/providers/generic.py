@@ -61,6 +61,12 @@ def _generic_engine_for(url: str) -> str:
         return 'caves'
     if 'urbexstalker' in host:
         return 'urbexstalker'
+    if host == 'urban-explorer.ru' or host.endswith('.urban-explorer.ru'):
+        return 'urban_explorer'
+    if host == 'stalkeri.com' or host.endswith('.stalkeri.com'):
+        return 'stalkeri'
+    if host == 'minstroyrf.gov.ru' or host.endswith('.minstroyrf.gov.ru'):
+        return 'minstroyrf'
     if 'swalker' in host:
         return 'swalker'
     return 'web_page'

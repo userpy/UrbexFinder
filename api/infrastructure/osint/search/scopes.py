@@ -7,14 +7,15 @@ from urllib.parse import unquote, urlparse
 DISCOVERY_SCOPES = (
     'urban3p.ru', 'swalker.ru',
     'caves.ru', 'planetadorog.ru', 'stalk-zktmo.ru',
-    'stalkersworld.ru', 'urban-explorer.ru', 'map-stalk-zktmo.ru',
+    'stalkersworld.ru', 'urban-explorer.ru', 'stalkeri.com', 'map-stalk-zktmo.ru',
     'wikimapia.org', 'geocaching.su', 'geocaching.ru', 'pastvu.com',
     'pikabu.ru/community/urbex', 'openstreetmap.org', 'yandex.ru/maps',
     'urbexstalker.com', 'urbex-maps.com', 'urbexology.com',
     'zuniz.com', 'carte-urbex.com',
 )
 EVIDENCE_SCOPES = DISCOVERY_SCOPES + (
-    'urban3p.com', 'podmoskovnye.ru', 'ru.wikipedia.org', 'en.wikipedia.org',
+    'urban3p.com', 'podmoskovnye.ru', 'minstroyrf.gov.ru',
+    'ru.wikipedia.org', 'en.wikipedia.org',
 )
 MIN_CONFIRMED_SOURCES = 3
 
