@@ -168,6 +168,19 @@ def test_gallery_provenance_and_cache_are_rechecked():
     assert revised['items'] == []
 
 
+def test_manual_demolished_card_status_is_authoritative_in_every_report_snapshot():
+    place = dict(PLACE, condition='demolished')
+    report = _reports_verification._verify_report({
+        'items': [
+            item('Заброшенная гостиница', 'https://example.org/abandoned'),
+        ],
+    }, place)
+
+    assert report['assessment']['condition']['level'] == 'demolished'
+    assert report['assessment']['condition']['label'] == 'Снесён'
+    assert 'Состояние: Снесён.' in report['assessment']['summary']
+
+
 def test_numeric_identity_does_not_confuse_dates_or_partial_numbers():
     place = {'name': 'СПТУ-23', 'region': 'Владимирская область',
              'latitude': 56.1, 'longitude': 40.4}

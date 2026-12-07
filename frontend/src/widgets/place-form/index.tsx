@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { MapPinOff, Globe } from "lucide-react";
-import { Place, Category } from "@/entities/place";
+import { Place, Category, conditions } from "@/entities/place";
 import { api, body, Page } from "@/shared/api";
 import { MapPanel } from "@/widgets/map";
 import { Button } from "@/shared/ui/button";
@@ -22,6 +22,7 @@ export function PlaceForm({
   );
   const [region, setRegion] = useState(initial?.region ?? "");
   const [fullAddress, setFullAddress] = useState(initial?.full_address ?? "");
+  const [condition, setCondition] = useState(initial?.condition ?? "unknown");
   const [geocoding, setGeocoding] = useState(false);
   const [latitude, setLatitude] = useState(String(initial?.latitude ?? ""));
   const [longitude, setLongitude] = useState(String(initial?.longitude ?? ""));
@@ -95,7 +96,7 @@ export function PlaceForm({
                 description: description.trim(),
                 region: region.trim(),
                 full_address: fullAddress.trim(),
-                condition: initial?.condition ?? "unknown",
+                condition,
                 access:
                   initial?.access ?? "Сведения о доступе не подтверждены.",
                 latitude: Number(latitude),
@@ -251,6 +252,21 @@ export function PlaceForm({
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Состояние
+          <select
+            name="condition"
+            value={condition}
+            onChange={(e) => setCondition(e.target.value)}
+            required
+          >
+            {Object.entries(conditions).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
               </option>
             ))}
           </select>

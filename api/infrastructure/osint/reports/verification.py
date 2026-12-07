@@ -207,6 +207,22 @@ def _verify_report(payload: dict, place: dict) -> dict:
         item['verification_status'] == 'probable' for item in report['items'])
     # Critically: unverified search hits must NOT affect guard/status scoring.
     report['assessment'] = _reports_assessment.assess_osint_items(accepted)
+    # A moderator-confirmed card status is authoritative for report stream
+    # snapshots. This prevents cached or intermediate evidence from changing
+    # "demolished" back to "abandoned" as more sources and photos arrive.
+    if place.get('condition') == 'demolished':
+        condition = report['assessment']['condition']
+        condition.update({
+            'level': 'demolished',
+            'label': 'Снесён',
+            'confidence': 'high',
+            'conflicting_evidence': False,
+            'stale': False,
+        })
+        report['assessment']['summary'] = (
+            f"Охраняемость: {report['assessment']['security']['label']}. "
+            "Состояние: Снесён."
+        )
     return _reports_diagnostics.with_verification_diagnostics(report)
 
 
