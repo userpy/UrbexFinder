@@ -110,6 +110,40 @@ def test_osint_assessment_security_and_condition_signals():
     assert shoshinsky['security']['level'] == 'low'
 
 
+def test_confirmed_demolition_does_not_revert_to_abandoned_without_reopening():
+    sources = [
+        {
+            'title': 'Гостиницу «Трудовые резервы» снесли',
+            'snippet': 'Снос здания завершён в 2020 году.',
+            'url': 'https://demolition.example/report',
+            'published_at': '2020-12-01',
+        },
+        {
+            'title': 'Заброшенная гостиница «Трудовые резервы»',
+            'snippet': 'Объект заброшен.',
+            'url': 'https://archive.example/report',
+            'published_at': '2024-12-01',
+        },
+    ]
+    assessment = assess_osint_items(
+        sources,
+        as_of=datetime(2026, 12, 7, tzinfo=timezone.utc),
+    )
+    assert assessment['condition']['level'] == 'demolished'
+
+    sources.append({
+        'title': 'Гостиницу восстановили и вновь открыли',
+        'snippet': 'Объект восстановлен и открыт в 2025 году.',
+        'url': 'https://reopened.example/report',
+        'published_at': '2025-12-01',
+    })
+    reopened = assess_osint_items(
+        sources,
+        as_of=datetime(2026, 12, 7, tzinfo=timezone.utc),
+    )
+    assert reopened['condition']['level'] == 'active'
+
+
 def test_guarding_and_absent_guarding_remain_conflicting():
     assessment = assess_osint_items([
         {'title': 'Завод', 'snippet': 'Территория под охраной ЧОП.',

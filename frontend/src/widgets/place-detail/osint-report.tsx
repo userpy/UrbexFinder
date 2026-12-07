@@ -683,11 +683,10 @@ function OsintReportDialog({
               </section>
             )}
             {report.place_facts && (
-              (report.place_facts.alternate_names.length > 0 || report.place_facts.organizations.length > 0) && (
-                <section className="osint-place-facts" aria-label="Названия и организации">
-                  {report.place_facts.alternate_names.length > 0 && (
-                    <div>
-                      <h3>Другие названия</h3>
+              <section className="osint-place-facts" aria-label="Названия и организации">
+                <div>
+                  <h3>Другие названия</h3>
+                  {report.place_facts.alternate_names.length > 0 ? (
                       <ul>
                         {report.place_facts.alternate_names.map((fact, index) => (
                           <li key={`${fact.name}-${fact.source_url}-${index}`}>
@@ -703,11 +702,13 @@ function OsintReportDialog({
                           </li>
                         ))}
                       </ul>
-                    </div>
+                  ) : (
+                    <p className="muted">Подтверждённых альтернативных названий не найдено.</p>
                   )}
-                  {report.place_facts.organizations.length > 0 && (
-                    <div>
-                      <h3>Организации и принадлежность</h3>
+                </div>
+                <div>
+                  <h3>Организации и принадлежность</h3>
+                  {report.place_facts.organizations.length > 0 ? (
                       <ul>
                         {report.place_facts.organizations.map((fact, index) => (
                           <li key={`${fact.source_url}-${fact.excerpt}-${index}`}>
@@ -721,10 +722,11 @@ function OsintReportDialog({
                           </li>
                         ))}
                       </ul>
-                    </div>
+                  ) : (
+                    <p className="muted">Подтверждённых сведений об организациях не найдено.</p>
                   )}
-                </section>
-              )
+                </div>
+              </section>
             )}
             <div className="osint-tabs" role="tablist" aria-label="Разделы отчёта">
               <button

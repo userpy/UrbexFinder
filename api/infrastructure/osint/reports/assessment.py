@@ -79,6 +79,11 @@ _YEAR_IN_CLAUSE = re.compile(
 )
 _CURRENT = re.compile(r"\b(?:сейчас|теперь|ныне|сегодня|в\s+настоящее\s+время|"
                       r"на\s+данный\s+момент|на\s+сегодняшний\s+день)\b", re.I)
+_REOPENED_AFTER_DEMOLITION = re.compile(
+    r"\b(?:восстановлен\w*\s+и\s+открыт\w*|построен\w*\s+заново|отстроен\w*|"
+    r"реконструирован\w*\s+и\s+открыт\w*|вновь\s+открыт\w*|возобновил\w*\s+работу)\b",
+    re.I,
+)
 _HEDGE = re.compile(r"\b(?:возможно|вероятно|предположительно|якобы|по\s+слухам|"
                     r"вроде\s+бы|может\s+быть|похоже)\b", re.I)
 _PAST_ONLY = re.compile(r"\b(?:раньше|ранее|когда-то|в\s+прошлом|прежде)\b", re.I)
@@ -286,6 +291,13 @@ def _best_per_source(claims: list[Claim]) -> list[Claim]:
         groups[(source, c.dimension)].append(c)
     output = []
     for group in groups.values():
+        demolition_claim = max(
+            (c for c in group if c.level == "demolished"),
+            key=lambda c: (c.occurred_at is not None,
+                           c.occurred_at.timestamp() if c.occurred_at else 0,
+                           c.strength),
+            default=None,
+        )
         # Latest explicit event > currently-worded claim > stronger evidence.
         dated = [c for c in group if c.occurred_at]
         if dated:
@@ -303,6 +315,8 @@ def _best_per_source(claims: list[Claim]) -> list[Claim]:
             if old is None or (c.strength, not c.in_title) > (old.strength, not old.in_title):
                 by_level[c.level] = c
         output.extend(by_level.values())
+        if demolition_claim and "demolished" not in by_level:
+            output.append(demolition_claim)
     return output
 
 
@@ -326,18 +340,49 @@ def _decide(dimension: str, all_claims: list[Claim], as_of: datetime) -> dict:
                 "signals": [], "conflicting_evidence": False, "stale": False,
                 "sources_count": 0, "evidence_date": None}
 
-    dated = [c for c in dimension_claims if c.occurred_at]
-    if dated:
-        latest = max(c.occurred_at for c in dated)
-        # Old statements cannot cancel recent ones. Year-only dates resolve to
-        # Dec 31 and are approximate, but still useful for ordering.
-        window_days = 730 if dimension == "security" else 1095
-        candidates = [c for c in dimension_claims if (
-            c.occurred_at and abs((latest - c.occurred_at).days) <= window_days
-        ) or (not c.occurred_at and c.current_wording)]
+    demolition_claims = [c for c in dimension_claims
+                         if dimension == "condition" and c.level == "demolished" and not c.speculative]
+    demolition_date = max((c.occurred_at for c in demolition_claims if c.occurred_at), default=None)
+    reopening_claims = [
+        c for c in dimension_claims
+        if c.level == "active"
+        and _REOPENED_AFTER_DEMOLITION.search(c.fragment)
+        and (
+            demolition_date is None
+            or (c.occurred_at is not None and c.occurred_at > demolition_date)
+            or (c.occurred_at is None and c.current_wording)
+        )
+    ]
+    if demolition_claims and reopening_claims:
+        reopening_date = max((c.occurred_at for c in reopening_claims if c.occurred_at), default=None)
+        candidates = [
+            c for c in dimension_claims
+            if c.level != "demolished" and (
+                c in reopening_claims
+                or (reopening_date is not None and c.occurred_at is not None
+                    and c.occurred_at >= reopening_date)
+                or (c.current_wording and (reopening_date is None or c.occurred_at is None
+                                           or c.occurred_at >= reopening_date))
+            )
+        ]
+        latest = max((c.occurred_at for c in candidates if c.occurred_at), default=None)
+    elif demolition_claims:
+        # A later listing cannot make a demolished building abandoned again.
+        candidates = demolition_claims
+        latest = demolition_date
     else:
-        latest = None
-        candidates = dimension_claims
+        dated = [c for c in dimension_claims if c.occurred_at]
+        if dated:
+            latest = max(c.occurred_at for c in dated)
+            # Old statements cannot cancel recent ones. Year-only dates resolve to
+            # Dec 31 and are approximate, but still useful for ordering.
+            window_days = 730 if dimension == "security" else 1095
+            candidates = [c for c in dimension_claims if (
+                c.occurred_at and abs((latest - c.occurred_at).days) <= window_days
+            ) or (not c.occurred_at and c.current_wording)]
+        else:
+            latest = None
+            candidates = dimension_claims
 
     # Explicit historical claims about security >2 years old (abandoned/active
     # >5 years old) are not sufficient to assert PRESENT status.

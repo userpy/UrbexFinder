@@ -110,6 +110,17 @@ test("place aliases and organization claims link to their evidence", async ({ pa
   await expect(page.getByRole("link", { name: "История лагеря" }).first()).toHaveAttribute("href", "https://example.org/history");
 });
 
+test("place fact sections show empty states when no claims are confirmed", async ({ page }) => {
+  await emit(page, {
+    type: "complete",
+    report: { ...report(), place_facts: { alternate_names: [], organizations: [] } },
+  });
+  await expect(page.getByRole("heading", { name: "Другие названия" })).toBeVisible();
+  await expect(page.getByText("Подтверждённых альтернативных названий не найдено.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Организации и принадлежность" })).toBeVisible();
+  await expect(page.getByText("Подтверждённых сведений об организациях не найдено.")).toBeVisible();
+});
+
 test("Instagram badges identify sources and photos and link to the original post", async ({ page }) => {
   const url = "https://www.instagram.com/p/AbC123/";
   const data = report("Публикация Instagram", [{ ...photo("c"), source_url: url, title: "Фото · Instagram" }]);
