@@ -25,6 +25,8 @@ HOSTS = frozenset({
     'www.swalker.ru', 'swalker.org', 'www.swalker.org',
     'caves.ru', 'www.caves.ru', 'urbexstalker.com', 'www.urbexstalker.com',
     'i.ytimg.com', 'pic.rutube.ru',
+    'watertowers.ru', 'www.watertowers.ru',
+    'altertravel.ru', 'www.altertravel.ru', 'api.altertravel.ru',
 })
 VK_IMAGE_DOMAINS = ('userapi.com', 'vkuserphoto.ru')
 INSTAGRAM_IMAGE_DOMAINS = ('cdninstagram.com', 'fbcdn.net')

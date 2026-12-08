@@ -39,36 +39,37 @@ def get_or_build_osint_report(
     saved = _reports_verification._refilter_report(stored, place) if stored is not None else None
     publish = runtime.on_update
 
-    def retain_photos(report):
-        if not saved or not saved.get('photos'):
+    def retain_evidence(report):
+        if not saved:
             return report
         # Current source evidence takes precedence, including explicit conflicts.
-        # Recover old parents only when discovery has not examined them yet.
+        # A new search can miss a previously verified page, even when it finishes
+        # successfully. Keep those sources (also reports without photos) until
+        # new evidence for that same source supersedes them.
         current_keys = {_sources_identity.source_key(row.get('url'))
-                        for row in report.get('items', [])}
+                        for row in [*report.get('items', []), *report.get('source_candidates', [])]}
         current_keys.update(_sources_identity.source_key(row['candidate'].get('url'))
                             for row in report.get('verification', {}).get('sources', []))
-        photo_parents = {_sources_identity.source_key(photo.get('source_url')) for photo in saved['photos']}
         parents = [item for item in _reports_verification._verified_items(saved)
-                   if _sources_identity.source_key(item.get('url')) in photo_parents - current_keys]
+                   if _sources_identity.source_key(item.get('url')) not in current_keys]
         return _reports_verification._verify_report(dict(
             report, items=[*report.get('items', []), *parents],
-            photos=[*report.get('photos', []), *saved['photos']],
+            photos=[*report.get('photos', []), *saved.get('photos', [])],
         ), place)
 
     if publish:
-        runtime.on_update = lambda event: publish(dict(event, report=retain_photos(event['report'])))
+        runtime.on_update = lambda event: publish(dict(event, report=retain_evidence(event['report'])))
     try:
         return _get_or_build_osint_report(
             engine, url, origin, place, vk_token=vk_token, semantic_url=semantic_url,
-            refresh=refresh, runtime=runtime, stored=stored, retain_photos=retain_photos,
+            refresh=refresh, runtime=runtime, stored=stored, retain_evidence=retain_evidence,
         )
     finally:
         runtime.on_update = publish
 
 
 def _get_or_build_osint_report(
-    engine, url, origin, place, *, vk_token, semantic_url, refresh, runtime, stored, retain_photos,
+    engine, url, origin, place, *, vk_token, semantic_url, refresh, runtime, stored, retain_evidence,
 ) -> dict:
     place_id = int(place['id'])
     if stored is not None:
@@ -76,8 +77,7 @@ def _get_or_build_osint_report(
 
     def persist(report):
         report = runtime.annotate(report)
-        if report.get('partial'):
-            report = retain_photos(report)
+        report = retain_evidence(report)
         if runtime.remaining <= 0:
             return _reports_repository._report_for_response(report, cached=False, updated_at=None)
         return _reports_repository.save_osint_report(engine, place_id, report)
@@ -237,12 +237,7 @@ def _get_or_build_osint_report(
             fallback['stale'] = True
             return fallback
         raise
-    if (not refresh and stored is not None and not report.get('items') and not report.get('photos')
-            and (stored.get('items') or stored.get('photos'))):
-        # A successful but empty index lookup should not silently erase an older
-        # verified dossier. Keep it explicitly stale until someone refreshes it
-        # with fresh evidence or confirms the old sources are gone.
-        fallback = _reports_verification._refilter_report(stored, place)
-        fallback['stale'] = True
-        return fallback
+    # Merge missing verified sources in persist(), including an empty search.
+    # Returning the old report wholesale here would resurrect sources that the
+    # current audit explicitly rejected and bypass its contradictory evidence.
     return persist(report)

@@ -168,7 +168,7 @@ def test_refresh_keeps_verified_saved_photos_until_gallery_finishes(monkeypatch,
         ), runtime=ReportRuntime(seconds=0.15)))
         assert events[-1]['type'] == 'complete'
         report = events[-1]['report']
-        assert report['photos'] == ([photo] if outcome in {'timeout', 'partial'} else [])
+        assert report['photos'] == ([] if outcome == 'conflict' else [photo])
         if outcome == 'partial':
             assert saved[-1]['photos'] == [photo]
         elif outcome == 'timeout':
@@ -179,6 +179,70 @@ def test_refresh_keeps_verified_saved_photos_until_gallery_finishes(monkeypatch,
         release.set()
         if outcome == 'timeout':
             assert finished.wait(1)
+
+
+@pytest.mark.parametrize('with_photo', [False, True])
+@pytest.mark.parametrize('refresh', [False, True])
+def test_lastochka_refresh_keeps_urban3p_when_search_only_rediscovers_wikimapia(
+    monkeypatch, with_photo, refresh,
+):
+    # Synthetic catalog URLs: the regression is replacement of an already
+    # verified source when the new search happens to return another catalog.
+    place = {'id': 3227, 'name': 'Бывший п/л «Ласточка»',
+             'latitude': 55.8321, 'longitude': 37.2135,
+             'full_address': 'городской округ Красногорск, Московская область'}
+    urban = {'title': 'Пионерский лагерь «Ласточка»', 'url': 'https://urban3p.ru/object123'}
+    wiki = {'title': place['name'], 'url': 'https://wikimapia.org/123/ru/'}
+    photo = {'title': urban['title'], 'source_url': urban['url'], 'query': urban['url'],
+             'image_url': 'https://img04.urban3p.ru/up/o/123/gallery/1.jpg', 'engine': 'urban3p'}
+    stored = {'place_id': place['id'], 'items': [urban], 'photos': [photo] if with_photo else []}
+    persisted, events = [], []
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: deepcopy(stored))
+    monkeypatch.setattr(_reports_repository, 'save_osint_report',
+                        lambda engine, place_id, report: persisted.append(deepcopy(report)) or report)
+
+    def build(*args, runtime, **kwargs):
+        report = {'place_id': place['id'], 'items': [wiki], 'photos': []}
+        runtime.publish(report, 'sources')
+        return report
+
+    monkeypatch.setattr(_reports_assembly, 'build_osint_report', build)
+    result = _reports_cache.get_or_build_osint_report(
+        None, 'https://search', '', place, refresh=refresh,
+        runtime=ReportRuntime(on_update=events.append),
+    )
+    for report in [*(event['report'] for event in events), result, persisted[-1]]:
+        assert urban['url'] in {item['url'] for item in report['items']}
+        assert report['photos'] == stored['photos']
+    assert result['confirmed_total'] == 2
+    assert wiki['url'] in {item['url'] for item in result['items']}
+    assert stored['items'] == [urban]
+
+
+@pytest.mark.parametrize('refresh', [False, True])
+@pytest.mark.parametrize('with_photo', [False, True])
+def test_completed_source_rejection_supersedes_saved_report(monkeypatch, refresh, with_photo):
+    from infrastructure.osint.reports.verification import _verify_report
+
+    place = {'id': 3227, 'name': 'Бывший п/л «Ласточка»',
+             'latitude': 55.8321, 'longitude': 37.2135}
+    urban = {'title': 'Пионерский лагерь «Ласточка»', 'url': 'https://urban3p.ru/object123'}
+    photo = {'title': urban['title'], 'source_url': urban['url'], 'query': urban['url'],
+             'image_url': 'https://img04.urban3p.ru/up/o/123/gallery/1.jpg', 'engine': 'urban3p'}
+    stored = {'items': [urban], 'photos': [photo] if with_photo else []}
+    rejected = _verify_report({'items': [dict(urban, page_identity={
+        'source_key': 'urban3p.ru:123', 'title': urban['title'],
+        'latitude': 55.020888, 'longitude': 37.349010,  # Another Ласточка.
+    })]}, place)
+    assert rejected['items'] == []
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: deepcopy(stored))
+    persisted = []
+    monkeypatch.setattr(_reports_repository, 'save_osint_report',
+                        lambda engine, place_id, report: persisted.append(report) or report)
+    monkeypatch.setattr(_reports_assembly, 'build_osint_report', lambda *args, **kwargs: rejected)
+    report = _reports_cache.get_or_build_osint_report(None, 'https://search', '', place, refresh=refresh)
+    assert report['items'] == report['photos'] == []
+    assert persisted[-1]['verification']['sources'][0]['status'] == 'rejected'
 
 
 def test_streaming_http_keeps_access_checks_and_json_compatibility():

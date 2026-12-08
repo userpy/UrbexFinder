@@ -6,6 +6,7 @@ from urllib.parse import unquote, urlparse
 # Keep the two core catalogs first; the query generator rotates the rest.
 DISCOVERY_SCOPES = (
     'urban3p.ru', 'swalker.ru',
+    'watertowers.ru', 'altertravel.ru',
     'caves.ru', 'planetadorog.ru', 'stalk-zktmo.ru',
     'stalkersworld.ru', 'urban-explorer.ru', 'stalkeri.com', 'map-stalk-zktmo.ru',
     'wikimapia.org', 'geocaching.su', 'geocaching.ru', 'pastvu.com',

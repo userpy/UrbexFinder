@@ -53,6 +53,8 @@ def links_from_description(description: str) -> list[dict]:
                 else 'stalkeri' if _providers_urls._is_stalkeri_url(url)
                 else 'minstroyrf' if _providers_urls._is_minstroy_url(url)
                 else 'urban_explorer' if _providers_urls._is_urban_explorer_url(url)
+                else 'watertowers' if _providers_urls._is_watertowers_url(url)
+                else 'altertravel' if _providers_urls._is_altertravel_url(url)
                 else 'youtube' if _providers_urls._is_youtube_url(url)
                 else 'rutube' if _providers_urls._is_rutube_url(url)
                 else 'geocache' if _providers_urls._is_geocache_url(url)

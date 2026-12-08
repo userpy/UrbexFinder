@@ -67,6 +67,10 @@ def _generic_engine_for(url: str) -> str:
         return 'stalkeri'
     if host == 'minstroyrf.gov.ru' or host.endswith('.minstroyrf.gov.ru'):
         return 'minstroyrf'
+    if host in {'watertowers.ru', 'www.watertowers.ru'}:
+        return 'watertowers'
+    if host in {'altertravel.ru', 'www.altertravel.ru', 'api.altertravel.ru'}:
+        return 'altertravel'
     if 'swalker' in host:
         return 'swalker'
     return 'web_page'
@@ -90,6 +94,19 @@ def _generic_image_ok(url: str) -> bool:
 def _extract_generic_image_urls(html: str, page_url: str, *, parsed_gallery=None) -> list[str]:
     if _providers_wikimapia.is_object_url(page_url):
         return _providers_wikimapia.gallery_urls(html, page_url)
+    if _generic_engine_for(page_url) == 'altertravel':
+        photos: list[str] = []
+        for raw in _re.findall(r'''(?:href|src)\s*=\s*["']([^"']+)["']''', html or '', _re.IGNORECASE):
+            image = _urllib_parse.urljoin(page_url, raw)
+            parsed = _urllib_parse.urlparse(image)
+            host = (parsed.hostname or '').casefold()
+            if (parsed.scheme not in {'http', 'https'} or host != 'api.altertravel.ru'
+                    or '/storage/' not in parsed.path or not _re.search(r'\.(?:jpe?g|png|webp)(?:\?|$)', parsed.path, _re.I)):
+                continue
+            if image not in photos:
+                photos.append(image)
+        photos.sort(key=lambda value: (0 if '-full.' in value else 1, len(value)))
+        return photos
     if _generic_engine_for(page_url) == 'geocache':
         # Cache galleries contain full-size links and thumbnail <img> tags.
         # Ignore UI icons and notebook/user images outside the area gallery.

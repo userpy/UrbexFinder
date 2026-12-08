@@ -108,6 +108,8 @@ def _vk_path(url: str) -> str:
 _URBAN_EXPLORER_HOSTS = frozenset({'urban-explorer.ru', 'www.urban-explorer.ru'})
 _STALKERI_HOSTS = frozenset({'stalkeri.com', 'www.stalkeri.com'})
 _MINSTROY_HOSTS = frozenset({'minstroyrf.gov.ru', 'www.minstroyrf.gov.ru'})
+_WATERTOWERS_HOSTS = frozenset({'watertowers.ru', 'www.watertowers.ru'})
+_ALTERTRAVEL_HOSTS = frozenset({'altertravel.ru', 'www.altertravel.ru', 'api.altertravel.ru'})
 
 
 def _is_stalkeri_url(url: str) -> bool:
@@ -118,6 +120,16 @@ def _is_stalkeri_url(url: str) -> bool:
 def _is_minstroy_url(url: str) -> bool:
     host = (_urllib_parse.urlparse(url).hostname or '').casefold()
     return host in _MINSTROY_HOSTS
+
+
+def _is_watertowers_url(url: str) -> bool:
+    host = (_urllib_parse.urlparse(url).hostname or '').casefold()
+    return host in _WATERTOWERS_HOSTS
+
+
+def _is_altertravel_url(url: str) -> bool:
+    host = (_urllib_parse.urlparse(url).hostname or '').casefold()
+    return host in _ALTERTRAVEL_HOSTS
 
 
 def _is_urban_explorer_url(url: str) -> bool:
