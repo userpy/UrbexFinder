@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v25. Shared source and photo identity verification.
+v26. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -20,7 +20,7 @@ import re
 
 from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
 
-VERSION = 25
+VERSION = 26
 
 # Names common to many sites must not be accepted without a precise cue.
 _COMMON_NAMES = set("""
@@ -214,6 +214,23 @@ def _source_type_is_compatible(place_types: set[str], source_types: set[str]) ->
     return False
 
 
+def _same_named_sanatorium(name: str, title: str) -> bool:
+    """Compare venue names independently of an appended owner/brand.
+
+    Only used with primary coordinates within 100 m. A catalog may number a
+    venue whose card omits the number, but an explicit card number must match.
+    """
+    pattern = r'\bсанатори[а-я]*\s+[«"„“]([^»"“”]+)[»"“”]'
+    card = re.search(pattern, normalized(name))
+    page = re.search(pattern, normalized(title))
+    if not card or not page or not name_cues(card[1]):
+        return False
+    card_words, page_words = _words(card[1]), _words(page[1])
+    if not any(word.isdigit() for word in card_words):
+        page_words = [word for word in page_words if not word.isdigit()]
+    return card_words == page_words
+
+
 def _is_vk_group_url(url: str) -> bool:
     try:
         from infrastructure.osint.providers.urls import is_vk_group_url
@@ -340,6 +357,11 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
             and _is_dedicated_catalog_object(key)):
         return Decision("accepted", ("Совпали название и координаты объекта",),
                         ("name", "coordinates"))
+    if (metres is not None and metres <= 100 and compatible
+            and _is_dedicated_catalog_object(key)
+            and _same_named_sanatorium(place_name, title)):
+        return Decision("accepted", ("Совпали название санатория, координаты и тип объекта",),
+                        ("name", "coordinates", "type"))
 
     cues = name_cues(place_name)
     same_name = words_present(cues, title)
@@ -555,6 +577,21 @@ def verify_report(report, place, reference_urls, *, junk_source=lambda item: Fal
                                             "verification_reason", "evidence"}}
         else:
             # Prefer primary-page identity; never make search query evidence.
+            existing = unique[key].get("page_identity")
+            incoming = item.get("page_identity")
+            if (isinstance(existing, dict) and isinstance(incoming, dict)
+                    and existing.get("source_key") == incoming.get("source_key") == key):
+                # Cached page metadata may predate the map/gallery lookup.
+                # Fill its gaps from the same object without overwriting
+                # contradictions or combining coordinates from two records.
+                enriched = dict(existing)
+                for field, value in incoming.items():
+                    if field not in {"latitude", "longitude"} and enriched.get(field) in (None, ""):
+                        enriched[field] = value
+                if (all(existing.get(field) in (None, "") for field in ("latitude", "longitude"))
+                        and coordinates(incoming)):
+                    enriched.update(latitude=incoming["latitude"], longitude=incoming["longitude"])
+                unique[key]["page_identity"] = enriched
             for field in ("page_identity", "title", "snippet"):
                 if item.get(field) and not unique[key].get(field):
                     unique[key][field] = item[field]

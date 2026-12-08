@@ -41,6 +41,115 @@ MEDIK_IDENTITY = {
 }
 
 
+OTRADNOE = {
+    'id': 116, 'name': 'Санаторий "Отрадное" МЕДСИ',
+    'latitude': 55.867128, 'longitude': 37.305237,
+    'full_address': 'Конная улица, Отрадное',
+}
+OTRADNOE_URL = 'https://wikimapia.org/7996932/ru/'
+OTRADNOE_IDENTITY = {
+    'source_key': 'wikimapia.org:7996932',
+    'title': 'Санаторий «Отрадное-1» | санаторий/профилакторий',
+    'latitude': 55.86760595, 'longitude': 37.30553625,
+}
+
+
+def test_sanatorium_gallery_parent_survives_report_and_cache_rechecks(search_backend, monkeypatch):
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    search_backend(lambda params: [])
+    monkeypatch.setattr(discovery, 'discover_photos', real_discover_photos)
+    discovery._cache.clear()
+    images = [dict(photo, source_url=OTRADNOE_URL, query=OTRADNOE_URL,
+                   title=OTRADNOE_IDENTITY['title'], page_identity=OTRADNOE_IDENTITY)
+              for photo in PHOTOS[:3]]
+    monkeypatch.setattr(discovery, 'nearby_places',
+                        lambda place: [dict(OTRADNOE_IDENTITY, url=OTRADNOE_URL)])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *args: deepcopy(images))
+    try:
+        report = assembly.build_osint_report('https://search', '', OTRADNOE)
+        for _ in range(3):
+            assert report['confirmed_total'] == report['total'] == 1
+            assert report['confirmed_items'][0]['url'] == OTRADNOE_URL
+            assert report['photos_total'] == 3
+            assert [row['status'] for row in report['verification']['sources']] == ['accepted']
+            assert all(row['status'] == 'accepted' for row in report['verification']['photos'])
+            report = _refilter_report(report, OTRADNOE)
+    finally:
+        discovery._cache.clear()
+
+
+@pytest.mark.parametrize('old_identity', [None, {
+    'source_key': 'wikimapia.org:7996932',
+    'title': OTRADNOE_IDENTITY['title'],
+}])
+def test_old_sanatorium_report_recovers_parent_from_photo_evidence(old_identity):
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    report = _refilter_report({
+        'items': [],
+        'photos': [dict(PHOTOS[0], source_url=OTRADNOE_URL, query=OTRADNOE_URL,
+                        page_identity=OTRADNOE_IDENTITY, match_method='name_coordinates')],
+        'verification': {'sources': [{
+            'candidate': {'url': OTRADNOE_URL, 'title': OTRADNOE_IDENTITY['title'],
+                          'page_identity': old_identity},
+            'status': 'unconfirmed',
+        }]},
+    }, OTRADNOE)
+    assert report['confirmed_total'] == report['total'] == 1
+    assert report['verification']['sources'][0]['status'] == 'accepted'
+    assert report['verification']['photos'][0]['status'] == 'accepted'
+
+
+@pytest.mark.parametrize(('name', 'title', 'accepted'), [
+    ('Санаторий «Лесное озеро» Организация', 'Санаторий «Лесное озеро-1»', True),
+    ('Санаторий «Отрадное-2» МЕДСИ', 'Санаторий «Отрадное-1»', False),
+])
+def test_sanatorium_match_uses_venue_name_and_preserves_explicit_numbers(name, title, accepted):
+    from infrastructure.osint.sources.identity import verify_source
+
+    decision = verify_source(dict(OTRADNOE, name=name), {
+        'url': OTRADNOE_URL, 'page_identity': dict(OTRADNOE_IDENTITY, title=title),
+    })
+    assert (decision.status == 'accepted') is accepted
+
+
+@pytest.mark.parametrize('changes', [
+    {'latitude': 56.0},
+    {'address': 'улица Ленина, 9, Москва'},
+    {'source_key': 'wikimapia.org:999'},
+])
+def test_gallery_metadata_does_not_override_cached_source_conflicts(changes):
+    from infrastructure.osint.sources.identity import verify_report
+
+    payload = {
+        'items': [{'url': OTRADNOE_URL,
+                   'page_identity': dict(OTRADNOE_IDENTITY, **changes)}],
+        'photos': [dict(PHOTOS[0], source_url=OTRADNOE_URL, query=OTRADNOE_URL,
+                        page_identity=OTRADNOE_IDENTITY)],
+    }
+    original = deepcopy(payload)
+    report = verify_report(payload, OTRADNOE, [])
+    assert report['items'] == report['photos'] == []
+    assert payload == original
+
+
+@pytest.mark.parametrize('changes', [
+    {'latitude': 55.87},  # Nearby, but outside the 100 m gate.
+    {'latitude': None},
+    {'title': 'Санаторий «Другое Отрадное»'},
+    {'title': 'Больница «Отрадное-1»'},
+    {'address': 'улица Ленина, 9, Москва'},
+    {'source_key': 'wikimapia.org:999'},
+])
+def test_sanatorium_brand_match_requires_primary_identity_and_coordinates(changes):
+    from infrastructure.osint.sources.identity import verify_source
+
+    source = {'url': OTRADNOE_URL, 'title': OTRADNOE_IDENTITY['title'],
+              'page_identity': dict(OTRADNOE_IDENTITY, **changes)}
+    assert verify_source(OTRADNOE, source).status != 'accepted'
+
+
 def test_culture_house_gallery_survives_shared_report_reverification(search_backend, monkeypatch):
     from infrastructure.osint.photos.source_gallery import source_photos
     from infrastructure.osint.reports.verification import _refilter_report
