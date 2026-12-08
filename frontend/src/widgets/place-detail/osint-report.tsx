@@ -127,6 +127,8 @@ type SourceKind =
   | "podmoskovnye"
   | "urbexstalker"
   | "dzen"
+  | "watertowers"
+  | "altertravel"
   | "web";
 
 function mediaKindFor(photo: OsintPhoto): MediaKind {
@@ -202,6 +204,8 @@ function sourceKindFor(item: {
   if (/planetadorog|планета.?дорог/.test(blob)) return "planetadorog";
   if (/urbexstalker/.test(blob)) return "urbexstalker";
   if (/\bdzen\b|dzen\.ru|zen\.yandex|dzeninfra/.test(blob)) return "dzen";
+  if (/watertowers/.test(blob)) return "watertowers";
+  if (/altertravel/.test(blob)) return "altertravel";
   return "web";
 }
 
@@ -373,6 +377,45 @@ function DzenGlyph({ size = 12 }: { size?: number }) {
   );
 }
 
+function WatertowersGlyph({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M7 21h10M8 21V8h8v13M9 8V5h6v3M7 5h10M10 5V3h4v2" />
+      <path d="M8 12h8M8 16h8" />
+    </svg>
+  );
+}
+
+function AltertravelGlyph({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+      <circle cx="12" cy="10" r="2.5" />
+      <path d="M8 21h8" />
+    </svg>
+  );
+}
+
 function WikimapiaGlyph({ size = 12 }: { size?: number }) {
   return (
     <svg
@@ -419,6 +462,8 @@ function SourceGlyph({ kind }: { kind: SourceKind }) {
   if (kind === "planetadorog") return <PlanetadorogGlyph size={12} />;
   if (kind === "urbexstalker") return <UrbexStalkerGlyph size={12} />;
   if (kind === "dzen") return <DzenGlyph size={12} />;
+  if (kind === "watertowers") return <WatertowersGlyph size={12} />;
+  if (kind === "altertravel") return <AltertravelGlyph size={12} />;
   return <Globe size={12} aria-hidden="true" />;
 }
 
@@ -437,6 +482,8 @@ const SOURCE_LABELS: Record<SourceKind, string> = {
   podmoskovnye: "Подмосковные",
   urbexstalker: "Stalker",
   dzen: "Дзен",
+  watertowers: "Watertowers",
+  altertravel: "Altertravel",
   web: "Web",
 };
 

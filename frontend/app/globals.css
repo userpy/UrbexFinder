@@ -515,6 +515,8 @@ body {
 }
 
 .osint-source-badge.is-podmoskovnye{border-color:#607c73;color:#d5e9e7}
+.osint-source-badge.is-watertowers{border-color:#557c94;color:#c7dde9}
+.osint-source-badge.is-altertravel{border-color:#6f7651;color:#dce3ba}
 
 .notice-info {
   display: flex;

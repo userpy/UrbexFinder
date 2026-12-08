@@ -35,6 +35,8 @@ export function sourcePhotoLabel(photo: SourcePhoto): string {
     if (host === "planetadorog.ru") return "Планета дорог";
     if (host === "caves.ru") return "Caves";
     if (["dzen.ru", "zen.yandex.ru"].includes(host)) return "Дзен";
+    if (["watertowers.ru", "www.watertowers.ru"].includes(host)) return "Watertowers";
+    if (["altertravel.ru", "www.altertravel.ru", "api.altertravel.ru"].includes(host)) return "Altertravel";
     if (host === "podmoskovnye.ru") return "Подмосковные";
     if (["yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.uz"].includes(host)) return "Яндекс Карты";
     if (host) return host;
