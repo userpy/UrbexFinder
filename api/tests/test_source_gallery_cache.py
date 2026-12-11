@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -182,7 +183,7 @@ def test_api_restart_reuses_gallery_and_s3_image_without_source_access(monkeypat
     for _ in range(2):
         app = main.create_app(config, storage)
         app.dependency_overrides[context] = lambda: (
-            SimpleNamespace(places=SimpleNamespace(place=lambda *args: PLACE)), None, None,
+            SimpleNamespace(places=SimpleNamespace(place=AsyncMock(return_value=PLACE))), None, None,
         )
         app.state.external_images.fetch = lambda url: downloads.append(url) or b'saved jpeg'
         with TestClient(app) as client:

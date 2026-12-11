@@ -95,9 +95,15 @@ def test_concurrent_update_during_indexing_is_not_lost(client, monkeypatch):
 
 def test_concurrent_searches_initialize_once_without_pool_deadlock(client):
     from concurrent.futures import ThreadPoolExecutor
+    from infrastructure.db.engine import create_request_engine
+    # Exercise the production pool with concurrent requests on one server loop.
+    # Separate TestClient instances would race engine initialization across loops.
+    app = client.app
+    app.state.async_engine = create_request_engine(app.state.config.database_url)
+    app.state.sessions.configure(bind=app.state.async_engine)
     insert(client.app, 'Усадьба для параллельного поиска')
     def search(_):
-        response = TestClient(client.app).get('/api/places?q=усадьба')
+        response = client.get('/api/places?q=усадьба')
         assert response.status_code == 200, response.text
         return response.json()['total']
     with ThreadPoolExecutor(max_workers=20) as executor:

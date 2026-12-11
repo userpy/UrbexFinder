@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -73,7 +74,7 @@ def test_source_gallery_endpoint_checks_place_permissions_before_fetching():
         if id == 2:
             raise DomainError('Объект не найден', 404)
         return {'id': id}
-    app.dependency_overrides[context] = lambda: (SimpleNamespace(places=SimpleNamespace(place=place)), None, actor)
+    app.dependency_overrides[context] = lambda: (SimpleNamespace(places=SimpleNamespace(place=AsyncMock(side_effect=place))), None, actor)
     app.state.source_photos = lambda p: calls.append(p['id']) or [{'image_url': 'https://example.org/photo.jpg'}]
     with TestClient(app) as client:
         response = client.get('/api/places/1/source-photos')

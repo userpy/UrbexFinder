@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 import infrastructure.osint.photos.collection as _photos_collection
 import infrastructure.osint.providers.vk as _providers_vk
 import infrastructure.osint.reports.assembly as _reports_assembly
@@ -253,8 +254,8 @@ def test_streaming_http_keeps_access_checks_and_json_compatibility():
         checked.append((place_id, actor))
         return {'id': place_id}
     app.dependency_overrides[context] = lambda: (
-        SimpleNamespace(places=SimpleNamespace(place=place)),
-        SimpleNamespace(throttle=lambda *args, **kwargs: None), None,
+        SimpleNamespace(places=SimpleNamespace(place=AsyncMock(side_effect=place))),
+        SimpleNamespace(throttle=AsyncMock(return_value=None)), None,
     )
     app.state.osint_report = lambda place, refresh: {'place_id': place['id'], 'total': 0}
     app.state.osint_report_events = lambda place, refresh: iter([

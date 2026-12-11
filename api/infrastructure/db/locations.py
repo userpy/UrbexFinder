@@ -25,14 +25,14 @@ def component_filter(value, prefix=False):
     ) address_parts WHERE """ + comparison + ")").bindparams(locality=normalize(value))
 
 
-def resolve_locations(session, query):
+async def resolve_locations(session, query):
     term = normalize(query)
     if len(term) < 2 or not any(c.isalpha() for c in term) or NON_LOCATION.search(term):
         return {'items': []}
-    rows = session.execute(select(Place.full_address, Place.region, Place.latitude, Place.longitude).where(
+    rows = (await session.execute(select(Place.full_address, Place.region, Place.latitude, Place.longitude).where(
         published_filter(Place), component_filter(term, prefix=True),
         Place.latitude.between(-85,85), Place.longitude.between(-180,180),
-    )).mappings()
+    ))).mappings()
     groups = {}
     for row in rows:
         parts = [p.strip() for p in (row['full_address'] or row['region']).split(',')]

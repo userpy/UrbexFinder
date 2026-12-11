@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from copy import deepcopy
 from threading import Event
 from types import SimpleNamespace
@@ -64,8 +65,8 @@ def test_http_gallery_and_report_share_discovery_and_images(monkeypatch, first):
     monkeypatch.setattr(source_gallery, '_linked_photos', lambda *a, **k: pytest.fail('Separate gallery path used'))
     app = main.create_app(Settings(environment='test', elasticsearch_url=''), Storage())
     app.dependency_overrides[context] = lambda: (
-        SimpleNamespace(places=SimpleNamespace(place=lambda *args: PLACE)),
-        SimpleNamespace(throttle=lambda *args, **kwargs: None), None,
+        SimpleNamespace(places=SimpleNamespace(place=AsyncMock(return_value=PLACE))),
+        SimpleNamespace(throttle=AsyncMock(return_value=None)), None,
     )
     app.state.external_images.fetch = lambda url: b'jpeg'
     paths = {'gallery': '/api/places/725/source-photos', 'report': '/api/places/725/osint-report'}

@@ -1,5 +1,7 @@
 import pytest
 from sqlalchemy import text
+from sqlalchemy.pool import NullPool
+from infrastructure.db.engine import create_request_engine
 from fastapi.testclient import TestClient
 from bootstrap.main import create_app
 from bootstrap.config import Settings
@@ -7,7 +9,13 @@ from infrastructure.security.auth import hasher
 
 
 @pytest.fixture
-def app():
+def app(monkeypatch):
+    # TestClient instances may run the same app on different event loops.
+    # Production keeps its async connection pool; tests never share connections across loops.
+    monkeypatch.setattr(
+        'bootstrap.main.create_request_engine',
+        lambda url: create_request_engine(url, poolclass=NullPool),
+    )
     config = Settings()
     assert config.environment == 'test' and config.database_url.endswith('/urbex_test'), 'Tests require the isolated test database'
     app = create_app(config)

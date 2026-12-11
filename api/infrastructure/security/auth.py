@@ -1,4 +1,5 @@
 import secrets
+from starlette.concurrency import run_in_threadpool
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from application.users import Auth as UserService, public_user
@@ -8,12 +9,12 @@ DUMMY_HASH = hasher.hash(secrets.token_urlsafe(32))
 
 
 class Passwords:
-    def hash(self, password):
-        return hasher.hash(password)
+    async def hash(self, password):
+        return await run_in_threadpool(hasher.hash, password)
 
-    def verify(self, encoded, password):
+    async def verify(self, encoded, password):
         try:
-            hasher.verify(encoded or DUMMY_HASH, password)
+            await run_in_threadpool(hasher.verify, encoded or DUMMY_HASH, password)
             return True
         except (VerifyMismatchError, InvalidHashError):
             return False

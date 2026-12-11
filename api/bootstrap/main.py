@@ -14,6 +14,8 @@ from infrastructure.integrations.telegram import send_route, prepare_route_share
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from infrastructure.db.engine import create_request_engine
 from sqlalchemy.exc import IntegrityError
 from domain.rules import DomainError
 from infrastructure.storage.s3 import S3Storage
@@ -44,12 +46,14 @@ def create_app(config=None, storage=None):
         try:
             yield
         finally:
-            await asyncio.to_thread(app.state.source_gallery_cache.close)
-            await asyncio.to_thread(app.state.external_images.close)
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+            await asyncio.to_thread(app.state.source_gallery_cache.close)
+            await asyncio.to_thread(app.state.external_images.close)
+            await app.state.async_engine.dispose()
+            await asyncio.to_thread(app.state.engine.dispose)
 
     app = FastAPI(title='UrbexFinder API', version='0.1.0', lifespan=lifespan)
     app.state.config = config
@@ -57,6 +61,8 @@ def create_app(config=None, storage=None):
     app.state.prepare_route_share = lambda user_id, route, url: prepare_route_share(config.telegram_bot_token, user_id, route, url)
     app.state.reverse_address = lambda latitude, longitude: reverse_address(config.geocoder_url, config.origin, latitude, longitude)
     app.state.engine = create_engine(config.database_url, pool_pre_ping=True)
+    app.state.async_engine = create_request_engine(config.database_url)
+    app.state.sessions = async_sessionmaker(app.state.async_engine, expire_on_commit=False)
     app.state.urban3p_image = fetch_image
     def raw_report_events(place, refresh=False):
         def operation(runtime):
@@ -127,9 +133,9 @@ def create_app(config=None, storage=None):
     app.state.sanitize_photo = sanitize_photo
     app.state.max_photo_bytes = MAX_PHOTO_BYTES
 
-    def check_database():
-        with app.state.engine.connect() as connection:
-            connection.execute(text('SELECT 1 FROM web_alembic_version'))
+    async def check_database():
+        async with app.state.async_engine.connect() as connection:
+            await connection.execute(text('SELECT 1 FROM web_alembic_version'))
     app.state.check_database = check_database
 
     @app.exception_handler(DomainError)
