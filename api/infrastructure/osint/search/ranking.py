@@ -24,7 +24,7 @@ def _enrich_search_results(place, semantic_url, batches, photos, references, *, 
     if semantic_url and pool:
         runtime = runtime or _report_runtime.ReportRuntime()
         pool = runtime.run('ranking', _infrastructure_search_semantic_ranking.rank_candidates, semantic_url, place, pool,
-                           default=pool, max_seconds=3)
+                           default=pool, max_seconds=_infrastructure_search_semantic_ranking.RANKING_SECONDS)
     # Listing pages remain available for the audit, but must not consume the
     # page budget or satisfy the adaptive stopping threshold.
     candidates = [row for row in pool if not _sources_filtering._is_junk_source(row)]

@@ -6,6 +6,9 @@ from infrastructure.osint.sources.profile import build_place_profile
 
 _log = logging.getLogger(__name__)
 _MAX_CANDIDATES = 32
+# CPU inference for a full batch can exceed the old three-second HTTP timeout.
+# The report runtime still caps this stage at its remaining overall deadline.
+RANKING_SECONDS = 15.0
 
 
 def _place_text(place: dict) -> str:
@@ -38,7 +41,7 @@ def rank_candidates(endpoint: str, place: dict, candidates: list[dict]) -> list[
     if not any(documents):
         return candidates
     try:
-        with httpx.Client(timeout=httpx.Timeout(3, connect=2)) as client:
+        with httpx.Client(timeout=httpx.Timeout(RANKING_SECONDS, connect=2)) as client:
             response = client.post(
                 f'{endpoint.rstrip("/")}/rank',
                 json={'query': _place_text(place), 'documents': documents},

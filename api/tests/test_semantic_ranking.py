@@ -116,3 +116,52 @@ def test_semantic_score_does_not_confirm_source_identity():
     }
 
     assert verify_source(place, candidate).status == 'unconfirmed'
+
+
+def test_cpu_ranking_longer_than_three_seconds_reaches_report(monkeypatch):
+    import json
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from infrastructure.osint.report_runtime import ReportRuntime
+    from infrastructure.osint.search import ranking
+
+    class SlowRankingHandler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            time.sleep(3.2)
+            payload = json.dumps({'scores': [
+                {'embedding_score': 0.8, 'reranker_score': 0.9}
+                for _ in request['documents']
+            ]}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            try:
+                self.wfile.write(payload)
+            except BrokenPipeError:
+                pass  # A regressed timeout closes the client before this reply.
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), SlowRankingHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setattr(ranking._sources_filtering, '_is_junk_source', lambda row: False)
+    monkeypatch.setattr(ranking._sources_evidence, 'enrich_candidates', lambda place, rows, refs, **kwargs: rows)
+    try:
+        runtime = ReportRuntime(seconds=10)
+        candidates = [{'title': 'Old factory', 'url': 'https://example.test/factory'}]
+        result = ranking._enrich_search_results(
+            {'name': 'Old factory'}, f'http://127.0.0.1:{server.server_port}',
+            [candidates], [], [], budget=None, runtime=runtime,
+        )
+        assert result[0]['reranker_score'] == 0.9
+        assert runtime.stage_timings[0]['status'] == 'ok'
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
