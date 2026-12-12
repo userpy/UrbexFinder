@@ -85,6 +85,25 @@ def _get_or_build_osint_report(
     # Explicit refresh=True always performs a new search.
     if not refresh and stored is not None and (not url or not _reports_repository._report_is_stale(stored)):
         filtered = _reports_verification._refilter_report(stored, place)
+        # Legacy empty estate galleries need an explicit retry too. Do this
+        # before discovery so unrelated search work cannot consume its budget.
+        estate_parents = {_sources_identity.source_key(photo.get('source_url'))
+                          for photo in filtered['photos']}
+        missing_estates = [
+            link for link in _sources_links.links_from_description(str(place.get('description') or ''))
+            if (_urllib_parse.urlparse(link['url']).hostname or '').lower() in {
+                'podmoskovnye.ru', 'www.podmoskovnye.ru',
+            } and not _sources_links.is_direct_image_url(link['url'])
+            and _sources_identity.source_key(link['url']) not in estate_parents
+        ]
+        if missing_estates and _time.time() - stored.get('estate_photos_checked_at', 0) >= 300:
+            recovered = runtime.run('description_photos', _providers_generic.generic_page_photos_for_links,
+                                    missing_estates, limit=_limits._MAX_PHOTOS, default=[])
+            filtered['estate_photos_checked_at'] = _time.time()
+            filtered['photos'] = _sources_merge._merge(
+                [tuple(recovered), tuple(filtered['photos'])], 'image_url', _limits._MAX_PHOTOS,
+            )
+            return persist(_reports_verification._verify_report(filtered, place))
         # Older reports may contain no Wikimapia candidate at all. Recover the
         # nearby object's gallery independently of search-engine coverage.
         if (not any(photo.get('engine') == 'wikimapia' for photo in filtered['photos'])

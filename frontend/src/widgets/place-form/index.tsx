@@ -1,10 +1,26 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { MapPinOff, Globe } from "lucide-react";
-import { Place, Category, conditions } from "@/entities/place";
+import {
+  MapPinOff,
+  Globe,
+  Shapes,
+  CircleHelp,
+  House,
+  Construction,
+  BrickWall,
+} from "lucide-react";
+import { Place, Category, CategoryIcon, conditions } from "@/entities/place";
 import { api, body, Page } from "@/shared/api";
 import { MapPanel } from "@/widgets/map";
 import { Button } from "@/shared/ui/button";
+import { IconSelect } from "@/shared/ui/icon-select";
+
+const conditionIcons = {
+  unknown: CircleHelp,
+  standing: House,
+  ruined: BrickWall,
+  demolished: Construction,
+};
 export function PlaceForm({
   initial,
   onSuccess,
@@ -238,39 +254,40 @@ export function PlaceForm({
               : "Определить адрес по координатам"}
           </Button>
         </div>
-        <label>
-          Категория
-          <select
-            name="category_id"
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Выберите категорию
-            </option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Состояние
-          <select
-            name="condition"
-            value={condition}
-            onChange={(e) => setCondition(e.target.value)}
-            required
-          >
-            {Object.entries(conditions).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <IconSelect
+          name="category_id"
+          label="Категория"
+          value={categoryId}
+          onChange={setCategoryId}
+          placeholder="Выберите категорию"
+          placeholderIcon={<Shapes size={18} />}
+          disabled={busy}
+          required
+          options={categories.map((category) => ({
+            value: String(category.id),
+            label: category.name,
+            icon: (
+              <CategoryIcon
+                category={category.name}
+                icon={category.icon}
+                width={18}
+                height={18}
+              />
+            ),
+          }))}
+        />
+        <IconSelect
+          name="condition"
+          label="Состояние"
+          value={condition}
+          onChange={setCondition}
+          disabled={busy}
+          required
+          options={Object.entries(conditions).map(([value, label]) => {
+            const Icon = conditionIcons[value as keyof typeof conditionIcons];
+            return { value, label, icon: <Icon size={18} /> };
+          })}
+        />
       </div>
       {error && (
         <p className="notice" role="alert">

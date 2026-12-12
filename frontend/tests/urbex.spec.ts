@@ -226,7 +226,8 @@ test("registration → submission → moderator approval → map → persistent 
       "Историческая фабрика для проверки полного пользовательского сценария.",
     );
   await dragPlaceMarker(page);
-  await page.getByRole("combobox", { name: "Категория", exact: true }).selectOption({ label: "Промышленность" });
+  await page.getByRole("button", { name: "Категория Выберите категорию", exact: true }).click();
+  await page.getByRole("option", { name: "Промышленность", exact: true }).click();
   await page.route("**/api/geocode/reverse?*", (route) =>
     route.fulfill({ json: { region: "Москва", address: "Москва, Тестовая улица, 1" } }),
   );

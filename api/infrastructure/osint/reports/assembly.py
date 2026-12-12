@@ -69,6 +69,26 @@ def _build_osint_report(
         raise _domain_rules.DomainError('Недостаточно данных места для поиска', 422)
     image_queries = (_search_queries._image_queries_for(place) or queries[:1])[:_limits._MAX_IMAGE_QUERIES]
 
+    # Explicit sources must get a photo budget before web search/ranking can
+    # exhaust the report deadline. Publish verified photos immediately and
+    # retain them in every later snapshot, including partial search results.
+    curated_photos = None
+    if photo_links:
+        curated_photos = runtime.run(
+            'description_photos', _photos_collection.description_photos_for_links,
+            photo_links, vk_token=vk_token, limit=_limits._MAX_PHOTOS, place=place,
+            default=[], max_seconds=10,
+        )
+        early = _reports_verification._verify_report({
+            'place_id': place['id'], 'place_name': place.get('name'),
+            'source': 'description', 'queries': [],
+            'items': [*description_links, *vk_sources], 'photos': curated_photos,
+            'cached': False,
+        }, place)
+        curated_photos = early['photos']
+        if curated_photos:
+            runtime.publish(early, 'photos')
+
     # Text search can miss the nearby Wikimapia object entirely (especially
     # with imported addresses). Use the same name/coordinate-checked map
     # discovery as the card gallery, without extra search-engine queries.
@@ -100,7 +120,8 @@ def _build_osint_report(
         'place_id': place['id'], 'place_name': place.get('name'),
         'source': 'wikimapia', 'queries': [], 'items': discovered_sources,
         'confirmed_items': discovered_sources,
-        'photos': discovered_photos, 'photos_total': len(discovered_photos),
+        'photos': [*(curated_photos or []), *discovered_photos],
+        'photos_total': len(curated_photos or []) + len(discovered_photos),
         'cached': False,
     }
     if discovered_photos:
@@ -179,7 +200,7 @@ def _build_osint_report(
                             and not _photos_filtering._is_junk_photo(photo)]
     # Wikipedia lead photos are used only after their article passes identity
     # checks and Commons reports an open license with attribution.
-    searched_photos = discovered_photos + _sources_evidence.wikipedia_photos_for_sources(searched, _limits._MAX_PHOTOS)
+    searched_photos = (curated_photos or []) + discovered_photos + _sources_evidence.wikipedia_photos_for_sources(searched, _limits._MAX_PHOTOS)
     # Description / VK wall are curated — prepend and skip geo filter.
     # Also enrich VK links found by SearXNG (same soft-fail helpers).
     vk_from_search = runtime.run('vk_sources', _providers_vk.vk_sources_for_links,
@@ -238,9 +259,10 @@ def _build_osint_report(
             ), 'photos')
 
     publish_photos(searched_photos, verified_image_photos)
-    curated_photos = runtime.run('description_photos', _photos_collection.description_photos_for_links,
-                                 photo_links, vk_token=vk_token, limit=_limits._MAX_PHOTOS, place=place,
-                                 default=[])
+    if curated_photos is None:
+        curated_photos = runtime.run('description_photos', _photos_collection.description_photos_for_links,
+                                     photo_links, vk_token=vk_token, limit=_limits._MAX_PHOTOS, place=place,
+                                     default=[])
     publish_photos(curated_photos, searched_photos, verified_image_photos)
     # Always scrape Urban3P/Swalker/… galleries — Yandex/Maps curated hits
     # must not consume the whole photo budget before catalog pages run.

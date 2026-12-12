@@ -118,3 +118,107 @@ def test_old_http_article_is_fetched_over_https(monkeypatch):
         **{**kwargs, 'transport': httpx.MockTransport(respond)}))
     assert _providers_generic._fetch_generic_html(PAGE)
     assert calls == [PAGE.replace('http:', 'https:')]
+
+
+ROZHDESTVENO_URL = 'http://podmoskovnye.ru/usadba/podmoskovnaya/58-istrinskii/679-usadba-rozhdestveno'
+ROZHDESTVENO = {
+    'id': 436, 'name': 'Рождествено', 'description': f'Информация об усадьбе {ROZHDESTVENO_URL}',
+    'latitude': 55.84702, 'longitude': 37.03610,
+    'full_address': 'Рождествено, муниципальный округ Истра, Московская область',
+}
+
+
+def estate_photos(monkeypatch):
+    # Minimal Joomla article structure from the reported source. Sidebar
+    # pictures must not be promoted alongside the actual estate gallery.
+    html = '''<html><head><title>Усадьба Рождествено</title></head><body>
+        <div class="item-page"><h1>Усадьба Рождествено</h1><div itemprop="articleBody">
+        <img src="/images/stories/photos/2_podmoskov/rozhdestveno/usadba-rozhdestveno-1.jpg">
+        </div></div><aside><img src="/images/another-estate.jpg"></aside></body></html>'''
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', lambda _: html)
+    photos = _providers_generic.generic_page_photos_for_links([{'url': ROZHDESTVENO_URL}])
+    assert len(photos) == 1
+    return photos
+
+
+@pytest.mark.parametrize('found', [True, False])
+def test_saved_estate_gallery_retries_missing_source_with_cooldown(monkeypatch, found):
+    from copy import deepcopy
+    from time import time
+    from infrastructure.osint.reports import cache, repository, assembly
+
+    photos = estate_photos(monkeypatch)
+    stored = {'items': [], 'photos': [], 'search_completed_at': time(),
+              'wikimapia_discovery_checked_at': time()}
+    monkeypatch.setattr(repository, 'load_osint_report', lambda *args: deepcopy(stored))
+    def save(engine, place_id, report):
+        stored.clear()
+        stored.update(deepcopy(report))
+        return report
+    monkeypatch.setattr(repository, 'save_osint_report', save)
+    monkeypatch.setattr(assembly, 'build_osint_report', lambda *a, **k: pytest.fail('Fresh search rebuilt'))
+    calls = []
+    monkeypatch.setattr(_providers_generic, 'generic_page_photos_for_links',
+                        lambda links, **kwargs: calls.append(links) or (photos if found else []))
+    for _ in range(2):
+        result = cache.get_or_build_osint_report(None, 'https://search', '', ROZHDESTVENO)
+        assert result['photos'] == (photos if found else [])
+    assert len(calls) == 1
+    assert calls[0][0]['url'] == ROZHDESTVENO_URL
+    assert stored['estate_photos_checked_at'] > 0
+    if not found:
+        stored['estate_photos_checked_at'] = 0
+        cache.get_or_build_osint_report(None, 'https://search', '', ROZHDESTVENO)
+        assert len(calls) == 2
+
+
+@pytest.mark.parametrize('blocked_search', [True, False])
+def test_linked_estate_photos_survive_search_deadline_and_later_snapshots(monkeypatch, blocked_search):
+    from threading import Event
+    from infrastructure.osint.reports import assembly
+    from infrastructure.osint.report_runtime import ReportRuntime, report_events
+
+    photos = estate_photos(monkeypatch)
+    release, finished = Event(), Event()
+    monkeypatch.setattr(assembly._providers_vk, 'vk_sources_for_links', lambda *a, **k: [])
+    monkeypatch.setattr(assembly._wikimapia_discovery, 'discover_photos', lambda *a: [])
+    monkeypatch.setattr(assembly._photos_collection, 'description_photos_for_links', lambda *a, **k: photos)
+    def search(*args, **kwargs):
+        if blocked_search:
+            release.wait(2)
+        finished.set()
+        return [], [], {'successful': 0, 'queries': []}
+    monkeypatch.setattr(assembly._search_client, '_search_many', search)
+    monkeypatch.setattr(assembly._search_ranking, '_enrich_search_results', lambda *a, **k: [])
+    monkeypatch.setattr(assembly._search_queries, '_search_passes', lambda place: (['Рождествено'], []))
+    monkeypatch.setattr(assembly._sources_evidence, 'wikipedia_photos_for_sources', lambda *a: [])
+    monkeypatch.setattr(assembly._providers_urban3p, 'urban3p_photos_for_links', lambda *a: [])
+    monkeypatch.setattr(assembly._photos_collection, 'site_photos_for_links', lambda *a, **k: [])
+    try:
+        events = list(report_events(lambda runtime: assembly.build_osint_report(
+            'https://search', '', ROZHDESTVENO, runtime=runtime,
+        ), runtime=ReportRuntime(seconds=0.15 if blocked_search else 2)))
+        assert events[-1]['type'] == 'complete'
+        snapshots = [event['report'] for event in events if 'report' in event]
+        assert snapshots and all(report['photos'] == photos for report in snapshots)
+        if blocked_search:
+            assert snapshots[-1]['partial'] is True
+    finally:
+        release.set()
+        assert finished.wait(1)
+
+
+def test_wikimapia_rozhdestveno_namesake_photos_are_rejected(monkeypatch):
+    url = 'https://wikimapia.org/17184089/ru/Усадьба-Рождествено'
+    html = '''<html><head><title>Усадьба Рождествено</title>
+        <meta property="place:location:latitude" content="59.3145295">
+        <meta property="place:location:longitude" content="29.9528825">
+        </head><body><h1>Усадьба Рождествено (Рождествено)</h1>
+        <a href="https://photos.wikimapia.org/p/00/01/70/55/27_big.jpg">
+        <img src="https://photos.wikimapia.org/p/00/01/70/55/27_75.jpg"></a></body></html>'''
+    monkeypatch.setattr(_providers_generic, '_fetch_generic_html', lambda _: html)
+    photos = _providers_generic.wikimapia_photos_for_links([{'url': url}])
+    assert len(photos) == 1
+    report = _reports_verification._refilter_report({'photos': photos}, ROZHDESTVENO)
+    assert report['photos'] == []
+    assert report['verification']['photos'][0]['status'] == 'rejected'

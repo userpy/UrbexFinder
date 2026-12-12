@@ -321,11 +321,15 @@ def test_podmoskovnye_legacy_image_download_uses_https(monkeypatch):
 
 
 @pytest.mark.parametrize('failure', ['transient', 'persistent', '404'])
-def test_wikimapia_retries_connection_failure_once(monkeypatch, failure):
+@pytest.mark.parametrize('url', [
+    'https://photos.wikimapia.org/p/00/01/08/76/88_big.jpg',
+    'https://podmoskovnye.ru/images/stories/photos/2_podmoskov/rozhdestveno/usadba-rozhdestveno-1.jpg',
+    'https://www.podmoskovnye.ru/images/stories/photos/2_podmoskov/rozhdestveno/usadba-rozhdestveno-1.jpg',
+])
+def test_slow_sources_retry_connection_failure_once(monkeypatch, failure, url):
     image = BytesIO()
     Image.new('RGB', (4, 4)).save(image, format='PNG')
     calls = []
-    url = 'https://photos.wikimapia.org/p/00/01/08/76/88_big.jpg'
     def respond(request):
         calls.append(str(request.url))
         assert request.extensions['timeout']['connect'] == 8

@@ -30,6 +30,7 @@ HOSTS = frozenset({
 })
 VK_IMAGE_DOMAINS = ('userapi.com', 'vkuserphoto.ru')
 INSTAGRAM_IMAGE_DOMAINS = ('cdninstagram.com', 'fbcdn.net')
+SLOW_CONNECT_HOSTS = frozenset({'photos.wikimapia.org', 'podmoskovnye.ru', 'www.podmoskovnye.ru'})
 
 
 def supported(url):
@@ -57,9 +58,9 @@ def download(url):
     except (httpx.HTTPError, ValueError, DomainError) as exc:
         parsed = urlparse(url)
         host = parsed.hostname or ''
-        # Wikimapia intermittently times out during TCP/TLS setup. Retry once
+        # These sources intermittently time out during TCP/TLS setup. Retry once
         # before leaving the photo unavailable until the cache cooldown ends.
-        if host == 'photos.wikimapia.org' and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        if host in SLOW_CONNECT_HOSTS and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
             return _download_image(url)
         if host != 'urban3p.ru' and not host.endswith('.urban3p.ru'):
             raise
@@ -73,7 +74,7 @@ def _download_image(url):
     headers = {'User-Agent': 'UrbexFinder/1.0 (open-source photo cache)'}
     if urlparse(url).hostname == 'upload.wikimedia.org':
         headers['Referer'] = 'https://commons.wikimedia.org/'
-    connect_timeout = 8 if urlparse(url).hostname == 'photos.wikimapia.org' else 3
+    connect_timeout = 8 if urlparse(url).hostname in SLOW_CONNECT_HOSTS else 3
     with httpx.Client(timeout=httpx.Timeout(8, connect=connect_timeout), follow_redirects=False,
                       headers=headers) as client:
         with client.stream('GET', url) as response:
