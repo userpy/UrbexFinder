@@ -52,8 +52,8 @@ API передаёт сохранённый отчёт, найденные ис�
 повторно проверяются через пять минут; ручное обновление доступно сразу.
 Кандидаты дополнительно ранжируются локальными BGE-M3 и BGE-Reranker-v2-M3 в
 сервисе `semantic`; адреса мест и результаты поиска не отправляются внешним
-inference-провайдерам. При запуске модели загружаются из Hugging Face в том
-`urbex_semantic_models`, версии зафиксированы в Compose-файлах. На CPU первая
+inference-провайдерам. При запуске модели загружаются из Hugging Face в папку
+`./data/semantic_models`, версии зафиксированы в Compose-файлах. На CPU первая
 загрузка и запуск моделей могут занять несколько минут. Если сервис недоступен,
 API сохраняет исходный порядок поиска; допуск источника по-прежнему определяется
 проверкой соответствия места и географии. После изменения настроек выполните
@@ -109,18 +109,20 @@ Production Compose переопределяет только режим
 
 ```bash
 # Сайт и бот полностью в Docker
+sudo bash scripts/prepare-data-dirs.sh local
 docker compose up -d --build
 # API в Docker, frontend с горячей перезагрузкой
 docker compose up -d --build api
 API_INTERNAL_URL=http://127.0.0.1:58000 npm --prefix frontend run dev
 # Production: задайте URBEX_PROD_ORIGIN и production-пароли в .env
+sudo bash scripts/prepare-data-dirs.sh prod
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 Подготовка окружения, команды проверок и очистка тестовых контейнеров описаны
 в разделе [«Тесты»](#тесты).
 
-Сайт и бот используют один сервис PostgreSQL/PostGIS `db`, одну базу и общие `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` из `.env`. Постоянные данные хранятся в томе `urbex_pg`. Миграциями управляет только API. Старый каталог `./pg_data` сохранён как архив и больше не подключается к сервисам. Frontend npm-скрипты читают только `API_INTERNAL_URL` и `NEXT_PUBLIC_MAP_STYLE_URL`.
+Сайт и бот используют один сервис PostgreSQL/PostGIS `db`, одну базу и общие `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` из `.env`. Постоянные данные хранятся в `./data/pg_data`. Миграциями управляет только API. Frontend npm-скрипты читают только `API_INTERNAL_URL` и `NEXT_PUBLIC_MAP_STYLE_URL`.
 
 Структура проекта
 -----------------
@@ -204,7 +206,7 @@ RabbitMQ topology для стартовой синхронизации мест:
 Некорректные JSON-сообщения и неизвестные routing key сразу попадают
 в dead-letter queue. Ошибки бизнес-обработчика повторяются с задержкой, а после
 исчерпания лимита перемещаются в `bot.commands.dead`.
-RabbitMQ хранит свои данные в named volume `rabbitmq_data`.
+RabbitMQ хранит свои данные в `./data/rabbit_mq_data`.
 
 Дополнительно:
 - `TG_CHANNEL_ID` - ID Telegram-канала.
@@ -284,11 +286,11 @@ Compose формирует имена контейнеров из имени п�
 | `migrations` | Одноразовый контейнер: после готовности PostgreSQL выполняет `python -m bootstrap.migrate` и завершается. `bot` и `places-worker` запускаются только после его успешного завершения. |
 | `rabbitmq-topology` | Одноразовый контейнер: после готовности RabbitMQ создаёт durable exchange, основную очередь, retry-очередь, dead-letter-очередь и bindings, затем завершается. `bot` и `places-worker` ждут его успешного завершения. |
 | `db` | PostgreSQL 15 — основное хранилище данных бота: пользователей, ролей, мест и ресурсов. Healthcheck не даёт зависимым сервисам стартовать до готовности БД. В локальном Compose порт `5432` опубликован на хост. |
-| `elasticsearch` | Общий Elasticsearch 7.17.11 для бота и сайта. Единый индекс `urbex_places_v1`, данные в `urbex_search`. Доступ только внутри Docker. |
+| `elasticsearch` | Общий Elasticsearch 7.17.11 для бота и сайта. Единый индекс `urbex_places_v1`, данные в `./data/elasticsearch_data`. Доступ только внутри Docker. |
 | `searxng` | Метапоисковик SearXNG (XNG) для OSINT-отчёта в карточке места. JSON API включён в `searxng/settings.yml`; доступ только из внутренней сети Docker. |
-| `rabbitmq` (`rabbitmq`) | Брокер сообщений между `bot` и `places-worker`. AMQP доступен на порту `5672`, web-панель управления — на `15672`. Очереди и сообщения хранятся в volume `rabbitmq_data`. |
-| `loki` (`loki`) | Собирает и хранит логи приложения. Внутренний HTTP API `3100` доступен на хосте как `3110`; данные хранятся в локальной папке `./loki_data`. |
-| `grafana` (`grafana`) | Web-интерфейс для запроса и визуализации логов из Loki. Открывается на `http://localhost:3000`, а настройки, подключённые источники и dashboards хранятся в volume `grafana_data`. |
+| `rabbitmq` (`rabbitmq`) | Брокер сообщений между `bot` и `places-worker`. AMQP доступен на порту `5672`, web-панель управления — на `15672`. Очереди и сообщения хранятся в папке `./data/rabbit_mq_data`. |
+| `loki` (`loki`) | Собирает и хранит логи приложения. Внутренний HTTP API `3100` доступен на хосте как `3110`; данные хранятся в локальной папке `./data/loki_data`. |
+| `grafana` (`grafana`) | Web-интерфейс для запроса и визуализации логов из Loki. Открывается на `http://localhost:3000`, а настройки, подключённые источники и dashboards хранятся в папке `./data/grafana_data`. |
 
 Чтобы увидеть логи сайта в Grafana Explore, выберите источник Loki и выполните
 запрос `{job="urbex_web"}`. Запросы с ответами 5xx и ошибки приложения имеют
@@ -299,18 +301,99 @@ Compose формирует имена контейнеров из имени п�
 контейнер: сеть создаётся `docker compose up` и удаляется
 `docker compose down`. Число контейнеров зависит от активных профилей.
 
-`docker compose down` без флага `-v` не удаляет named volumes
-`urbex_search`, `rabbitmq_data` и `grafana_data`, а также не удаляет bind-mount
-`./loki_data`. Общая база сохраняется в томе `urbex_pg` и в локальной, и в production-конфигурации.
+`docker compose down`, включая вариант с `-v`, не удаляет данные bind mounts
+в общей папке `./data/`. Локальная и production-конфигурации используют
+одни данные и одно имя проекта Docker — `urbexfinder`.
+
+Папки с постоянными данными
+--------------------------
+Все постоянные именованные тома заменены на bind mounts. Пути считаются от
+каталога Compose-файла. Перед первым запуском подготовьте права доступа:
+
+```bash
+sudo bash scripts/prepare-data-dirs.sh local
+# Для production:
+sudo bash scripts/prepare-data-dirs.sh prod
+```
+
+Скрипт создаёт только отсутствующие папки и задаёт владельцев для Elasticsearch,
+моделей, Grafana и логов бота. Существующие данные и права не меняет.
+Локальная и production-конфигурации используют одни папки сервисов прямо
+в `data/`. Это два режима одного Compose-проекта `urbexfinder`: переключение
+Compose-файла пересоздаёт нужные контейнеры с теми же данными. Не запускайте
+эти конфигурации под разными именами проекта (`-p`): PostgreSQL и другие
+хранилища не должны одновременно открывать одни файлы из двух контейнеров.
+Тесты изолированы в `data/test/<имя Compose-проекта>/`. Содержимое `data/` исключено из Git и
+Docker build context; только `data/.gitkeep` хранится в Git.
+
+| Данные | Общая папка для local и production |
+| --- | --- |
+| PostgreSQL | `./data/pg_data` |
+| Elasticsearch | `./data/elasticsearch_data` |
+| MinIO | `./data/minio_data` |
+| Кэш SearXNG | `./data/searxng_cache` |
+| Модели | `./data/semantic_models` |
+| RabbitMQ | `./data/rabbit_mq_data` |
+| Grafana | `./data/grafana_data` |
+| Loki | `./data/loki_data` |
+| Логи бота | `./data/bot_logs` |
+
+Тестовый Compose тоже использует bind mounts: `pg_data`, `bot_pg_data`,
+`compat_pg_data`, `elasticsearch_data`, `minio_data` и `bot_logs` внутри
+`data/test/${COMPOSE_PROJECT_NAME}/`. Обычные тесты используют проект
+`urbexfinder-tests`, браузерные — `urbexfinder-e2e`, поэтому данные не пересекаются.
+Смена имени проекта через `docker compose -p ...` выбирает отдельную папку.
+
+**При переходе с именованных томов сначала перенесите данные.** Новые папки
+не получают содержимое старых томов автоматически. Остановите все контейнеры,
+использующие исходные тома, включая другие Compose-проекты, если том общий.
+Копируйте данные с сохранением владельцев и прав только в пустые папки,
+например для локального PostgreSQL (Docker на этом же компьютере):
+
+```bash
+docker compose stop
+sudo bash scripts/prepare-data-dirs.sh local
+source_dir=$(docker volume inspect urbexfinder_urbex_pg --format '{{.Mountpoint}}')
+sudo cp -a "$source_dir/." ./data/pg_data/
+```
+
+Аналогично перенесите остальные используемые тома. Выберите один исходный
+набор данных — локальный или production. Не копируйте обе базы в одну папку;
+для объединения разных баз нужен отдельный логический импорт. Прежние
+production-данные при переходе к общей папке сохранены в `backups/`.
+
+| Общая папка в `data/` | Старый локальный том | Старый production-том |
+| --- | --- | --- |
+| `pg_data` | `urbexfinder_urbex_pg` | `urbexfinder-prod_urbex_pg` |
+| `elasticsearch_data` | `urbexfinder_urbex_search` | `urbexfinder-prod_urbex_search` |
+| `minio_data` | `urbexfinder_urbex_photos` | `urbexfinder-prod_urbex_photos` |
+| `semantic_models` | `urbexfinder_urbex_semantic_models` | `urbexfinder-prod_urbex_semantic_models` |
+| `rabbit_mq_data` | `telegram_bot2_rabbitmq_data` | `telegram-bot-prod_rabbitmq_data` |
+| `grafana_data` | `telegram_bot2_grafana_data` | `telegram-bot-prod_grafana_data` |
+| `loki_data` | Прежняя папка `./loki_data` | `telegram-bot-prod_loki_data` |
+| `bot_logs` | Прежняя папка `./bot/logs` | `telegram-bot-prod_bot_logs` |
+
+Кэш SearXNG ранее мог храниться в анонимном томе; его имя можно найти через
+`docker inspect` старого контейнера в разделе `Mounts`.
+
+Для RabbitMQ при переносе также сохраните прежнее имя узла и hostname:
+задайте в `.env` общую переменную `URBEX_RABBITMQ_HOSTNAME` равной hostname
+контейнера, из которого перенесены данные. Для новой установки значение
+по умолчанию — `rabbitmq`.
+Данные Mnesia привязаны к имени узла, и простого копирования при его изменении
+недостаточно. Старые тома сохраняйте до проверки данных после запуска.
 
 Простой запуск в production
 ---------------------------
 Production-конфигурация находится в `docker-compose.prod.yml`. Она не
-монтирует исходный код внутрь контейнеров, сохраняет данные PostgreSQL в named
-volume и не публикует порты PostgreSQL, Elasticsearch, RabbitMQ AMQP и Loki.
+монтирует исходный код внутрь контейнеров, сохраняет постоянные данные в папках
+`./data/`, общих с локальной конфигурацией, и не публикует порты PostgreSQL,
+Elasticsearch, RabbitMQ AMQP и Loki. Оба Compose-файла используют один проект
+`urbexfinder`; это альтернативные режимы запуска одного стека.
 
 1. Заполните `.env` production-значениями и смените все стандартные пароли.
-2. Соберите и запустите стек:
+2. Подготовьте папки: `sudo bash scripts/prepare-data-dirs.sh prod`.
+   Соберите и запустите стек:
    `docker compose -f docker-compose.prod.yml up -d --build`
 3. Проверьте состояние:
    `docker compose -f docker-compose.prod.yml ps`
@@ -351,6 +434,15 @@ npm --prefix frontend ci
 
 ### Команды проверок
 
+Перед первым запуском подготовьте права доступа для обоих тестовых проектов:
+
+```bash
+sudo bash scripts/prepare-data-dirs.sh test
+sudo bash scripts/prepare-data-dirs.sh test urbexfinder-e2e
+```
+
+Для другого имени проекта передайте его вторым аргументом скрипта.
+
 | Проверка | Команда из корня репозитория |
 |---|---|
 | API: pytest с БД, Elasticsearch и S3 | `docker compose -f docker-compose.test.yml run --build --rm tests` |
@@ -370,7 +462,8 @@ Node.js запускает `frontend/tests/*.test.mjs`, Playwright — толь�
 `urbexfinder-e2e`, применяет миграции, загружает тестовые данные и собирает Next.js.
 Playwright запускает сайт на `http://localhost:3101`, API доступен на
 `http://127.0.0.1:58001`; оба порта должны быть свободны. После прогона runner
-удаляет своё окружение, в том числе при ошибке тестов. При уже собранных Docker-образах
+удаляет контейнеры своего окружения, в том числе при ошибке тестов;
+данные в `data/test/urbexfinder-e2e/` сохраняются. При уже собранных Docker-образах
 можно использовать `URBEX_E2E_NO_BUILD=1 npm --prefix frontend run test:e2e`:
 это пропускает сборку образов, но сборка Next.js выполняется заново.
 
@@ -386,9 +479,9 @@ API, БД и хранилище для мест и маршрутов, а вне
 
 API-тесты используют профиль `api`, браузерные — `e2e`, бот — `bot`,
 совместимость миграций — `compat`. При `run` профиль выбранного сервиса
-активируется автоматически. Проект `urbexfinder-tests` использует временные
-БД и хранилища в `tmpfs`; рабочий `.env` не передаётся тестовым контейнерам,
-production-тома к ним не подключаются. После API-тестов, тестов бота и миграций
+активируется автоматически. Проект `urbexfinder-tests` использует постоянные
+папки в `data/test/urbexfinder-tests/`; рабочий `.env` не передаётся тестовым
+контейнерам, production-данные к ним не подключаются. После API-тестов, тестов бота и миграций
 сервисы-зависимости остаются запущенными до очистки:
 
 ```bash
@@ -396,6 +489,13 @@ docker compose -f docker-compose.test.yml --profile '*' down --volumes --remove-
 # Если браузерный runner был принудительно прерван до автоматической очистки:
 docker compose -p urbexfinder-e2e -f docker-compose.test.yml --profile e2e down --volumes
 ```
+
+`down --volumes` не удаляет файлы bind mounts. Для полностью чистого прогона
+после остановки соответствующего проекта удалите только его папку, например
+`sudo rm -rf -- ./data/test/urbexfinder-tests`, и снова выполните
+`sudo bash scripts/prepare-data-dirs.sh test`. Для E2E используйте папку
+`data/test/urbexfinder-e2e` и соответствующий аргумент скрипта. Это удаляет
+только выбранные тестовые данные; рабочие каталоги не затрагиваются.
 
 Для локальных unit-тестов бота:
 
@@ -529,9 +629,8 @@ python3 scripts/import_places.py
 python3 scripts/import_places.py geocaching_places.csv
 ```
 
-Для production явно укажите Compose-файл: проекты `urbexfinder` и
-`urbexfinder-prod` используют разные тома PostgreSQL. Импорт в локальный стек
-не заполняет production-базу. При `SEED_PLACES=False` стартовая задача также
+Для production явно укажите Compose-файл. Обе конфигурации используют
+общую PostgreSQL в `data/pg_data`, поэтому импорт виден в обоих режимах. При `SEED_PLACES=False` стартовая задача также
 не импортирует места. Разовая загрузка каталога и обновление поиска сайта:
 
 ```bash

@@ -1,4 +1,4 @@
-name: urbexfinder-prod
+name: urbexfinder
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:7.17.11
@@ -8,7 +8,7 @@ services:
       ELASTIC_PASSWORD: ${URBEX_ELASTICSEARCH_PASSWORD:?Set URBEX_ELASTICSEARCH_PASSWORD in .env}
       ES_JAVA_OPTS: -Xms512m -Xmx512m
     volumes:
-    - urbex_search:/usr/share/elasticsearch/data
+    - ./data/elasticsearch_data:/usr/share/elasticsearch/data
     healthcheck:
       test:
       - CMD-SHELL
@@ -24,7 +24,7 @@ services:
       MINIO_ROOT_USER: ${URBEX_S3_ACCESS_KEY:-local-minio}
       MINIO_ROOT_PASSWORD: ${URBEX_S3_SECRET_KEY:-local-minio-change-me}
     volumes:
-    - urbex_photos:/data
+    - ./data/minio_data:/data
     healthcheck:
       test:
       - CMD
@@ -90,6 +90,7 @@ services:
     image: searxng/searxng:latest
     volumes:
     - ./searxng:/etc/searxng:rw
+    - ./data/searxng_cache:/var/cache/searxng
     environment:
       SEARXNG_BASE_URL: ${URBEX_SEARXNG_BASE_URL:-http://searxng:8080/}
     healthcheck:
@@ -112,7 +113,7 @@ services:
       BGE_RERANKER_REVISION: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
       OMP_NUM_THREADS: '4'
     volumes:
-    - urbex_semantic_models:/models
+    - ./data/semantic_models:/models
     mem_limit: 10g
     cpus: 4.0
     healthcheck:
@@ -163,7 +164,7 @@ services:
     env_file:
     - ./.env
     volumes:
-    - bot_logs:/app/logs
+    - ./data/bot_logs:/app/logs
     depends_on:
       db:
         condition: service_healthy
@@ -193,7 +194,7 @@ services:
     env_file:
     - ./.env
     volumes:
-    - bot_logs:/app/logs
+    - ./data/bot_logs:/app/logs
     depends_on:
       db:
         condition: service_healthy
@@ -247,7 +248,7 @@ services:
     env_file:
     - ./.env
     volumes:
-    - bot_logs:/app/logs
+    - ./data/bot_logs:/app/logs
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -263,7 +264,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-urbex}
     volumes:
-    - urbex_pg:/var/lib/postgresql/data
+    - ./data/pg_data:/var/lib/postgresql/data
     healthcheck:
       test:
       - CMD-SHELL
@@ -274,6 +275,7 @@ services:
     restart: unless-stopped
   rabbitmq:
     image: rabbitmq:3-management
+    hostname: ${URBEX_RABBITMQ_HOSTNAME:-rabbitmq}
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
@@ -282,7 +284,7 @@ services:
     ports:
     - 127.0.0.1:15672:15672
     volumes:
-    - rabbitmq_data:/var/lib/rabbitmq
+    - ./data/rabbit_mq_data:/var/lib/rabbitmq
     healthcheck:
       test:
       - CMD
@@ -303,7 +305,7 @@ services:
     command: -config.file=/etc/loki/local-config.yaml
     restart: unless-stopped
     volumes:
-    - loki_data:/loki
+    - ./data/loki_data:/loki
     logging:
       driver: json-file
       options:
@@ -320,22 +322,9 @@ services:
     depends_on:
     - loki
     volumes:
-    - grafana_data:/var/lib/grafana
+    - ./data/grafana_data:/var/lib/grafana
     logging:
       driver: json-file
       options:
         max-size: 10m
         max-file: '3'
-volumes:
-  urbex_pg: null
-  urbex_photos: null
-  urbex_semantic_models: null
-  urbex_search: null
-  bot_logs:
-    name: telegram-bot-prod_bot_logs
-  loki_data:
-    name: telegram-bot-prod_loki_data
-  grafana_data:
-    name: telegram-bot-prod_grafana_data
-  rabbitmq_data:
-    name: telegram-bot-prod_rabbitmq_data

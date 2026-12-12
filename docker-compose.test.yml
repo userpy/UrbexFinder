@@ -6,8 +6,8 @@ services:
       discovery.type: single-node
       xpack.security.enabled: 'false'
       ES_JAVA_OPTS: -Xms256m -Xmx256m
-    tmpfs:
-    - /usr/share/elasticsearch/data:uid=1000,gid=0
+    volumes:
+    - ./data/test/${COMPOSE_PROJECT_NAME}/elasticsearch_data:/usr/share/elasticsearch/data
     healthcheck:
       test:
       - CMD-SHELL
@@ -24,8 +24,8 @@ services:
       POSTGRES_USER: test
       POSTGRES_PASSWORD: test
       POSTGRES_DB: urbex_test
-    tmpfs:
-    - /var/lib/postgresql/data
+    volumes:
+    - ./data/test/${COMPOSE_PROJECT_NAME}/pg_data:/var/lib/postgresql/data
     healthcheck:
       test:
       - CMD-SHELL
@@ -42,8 +42,8 @@ services:
     environment:
       MINIO_ROOT_USER: test-minio
       MINIO_ROOT_PASSWORD: test-only-password
-    tmpfs:
-    - /data
+    volumes:
+    - ./data/test/${COMPOSE_PROJECT_NAME}/minio_data:/data
     healthcheck:
       test:
       - CMD
@@ -92,8 +92,8 @@ services:
       POSTGRES_USER: test
       POSTGRES_PASSWORD: test
       POSTGRES_DB: telegram_bot_test
-    tmpfs:
-    - /var/lib/postgresql/data
+    volumes:
+    - ./data/test/${COMPOSE_PROJECT_NAME}/bot_pg_data:/var/lib/postgresql/data
     healthcheck:
       test:
       - CMD-SHELL
@@ -121,6 +121,7 @@ services:
         condition: service_completed_successfully
     volumes:
     - ./bot:/app
+    - ./data/test/${COMPOSE_PROJECT_NAME}/bot_logs:/app/logs
     command:
     - sh
     - tests/run.sh
@@ -175,8 +176,8 @@ services:
       POSTGRES_USER: test
       POSTGRES_PASSWORD: test
       POSTGRES_DB: urbex_test
-    tmpfs:
-    - /var/lib/postgresql/data
+    volumes:
+    - ./data/test/${COMPOSE_PROJECT_NAME}/compat_pg_data:/var/lib/postgresql/data
     healthcheck:
       test:
       - CMD-SHELL

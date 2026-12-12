@@ -5,10 +5,8 @@ bot/.env
 .codex
 .claude
 .cursor
-loki_data/*
-es_data/*
-pg_data/*
-!pg_data/.gitkeep
+/data/*
+!/data/.gitkeep
 local.py
 bot/logs/
 **/__pycache__/
@@ -30,3 +28,5 @@ backups/
 frontend/public/vendor/maplibre/
 searxng/*
 !searxng/settings.yml
+scripts/*
+backups/*
