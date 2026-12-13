@@ -1,12 +1,8 @@
 """Publish committed photo events; retain them when RabbitMQ is unavailable."""
-import asyncio
-
-from loguru import logger
 from sqlalchemy import text
 
 from infrastructure.db.PgDb import AsyncDatabase
-from infrastructure.messaging.rabbitmq.constants import EXCHANGE_NAME
-from infrastructure.messaging.rabbitmq.producer import publish_message
+from infrastructure.messaging.producer import publish_command
 
 
 async def publish_pending_photo_events(session_factory):
@@ -21,9 +17,8 @@ async def publish_pending_photo_events(session_factory):
                 event = result.mappings().first()
                 if event is None:
                     return
-                await publish_message(
-                    exchange_name=EXCHANGE_NAME,
-                    routing_key=event['routing_key'],
+                await publish_command(
+                    task_name=event['routing_key'],
                     message=event['payload'],
                 )
                 # Publisher confirms arrive before removal. A crash can cause
@@ -34,6 +29,7 @@ async def publish_pending_photo_events(session_factory):
 
 
 async def relay_photo_events(settings):
+    """Publish one bounded batch; Celery Beat schedules the next invocation."""
     db = AsyncDatabase(
         pg_user=settings.postgres_user, pg_password=settings.postgres_password,
         pg_database=settings.postgres_db, pg_host=settings.postgres_host,
@@ -41,11 +37,6 @@ async def relay_photo_events(settings):
     )
     try:
         await db.connect()
-        while True:
-            try:
-                await publish_pending_photo_events(db.async_session)
-            except Exception:
-                logger.exception('Photo event publishing failed; retrying in 5 seconds')
-            await asyncio.sleep(5)
+        await publish_pending_photo_events(db.async_session)
     finally:
         await db.close()

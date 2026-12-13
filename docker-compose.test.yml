@@ -103,6 +103,19 @@ services:
       retries: 20
     profiles:
     - bot
+  bot-test-rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: test
+      RABBITMQ_DEFAULT_PASS: test
+      RABBITMQ_DEFAULT_VHOST: urbex-celery-test
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    profiles:
+    - bot
   bot-tests:
     build:
       context: .
@@ -114,11 +127,14 @@ services:
       POSTGRES_DB: telegram_bot_test
       POSTGRES_HOST: bot-test-db
       POSTGRES_PORT: 5432
+      URBEX_TEST_AMQP_URL: amqp://test:test@bot-test-rabbitmq:5672/urbex-celery-test
     depends_on:
       bot-test-db:
         condition: service_healthy
       bot-test-migrations:
         condition: service_completed_successfully
+      bot-test-rabbitmq:
+        condition: service_healthy
     volumes:
     - ./bot:/app
     - ./data/test/${COMPOSE_PROJECT_NAME}/bot_logs:/app/logs

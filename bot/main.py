@@ -9,7 +9,8 @@ from infrastructure.core.logger_config import setup_logger
 from infrastructure.core.settings import get_app_settings
 from infrastructure.db.EasticSearch import ElasticPlacesIndexer
 from infrastructure.db.PgDb import AsyncDatabase
-from infrastructure.messaging.rabbitmq.producer import publish_message
+from infrastructure.messaging.celery_app import BOOTSTRAP_TASK
+from infrastructure.messaging.producer import publish_command
 from infrastructure.telegram.webhook import delete_webhook_with_retry
 from interface.handlers import telegram_login, help, places, places_social, resources, start
 from interface.middleware.db_middleware import DBMiddleware
@@ -62,14 +63,13 @@ async def main() -> None:
         await delete_webhook_with_retry(bot)
 
         if settings.enqueue_places_sync_on_startup:
-            await publish_message(
-                exchange_name="bot.commands.exchange",
-                routing_key="places.bootstrap.requested",
+            await publish_command(
+                task_name=BOOTSTRAP_TASK,
                 message={"seed_places": settings.seed_places},
             )
         else:
             logger.info(
-                "RabbitMQ startup producer is disabled "
+                "Celery startup task is disabled "
                 "(ENQUEUE_PLACES_SYNC_ON_STARTUP=false).",
             )
 

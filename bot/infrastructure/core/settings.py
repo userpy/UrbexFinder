@@ -24,7 +24,21 @@ class DatabaseSettings(BaseEnvSettings):
     postgres_port: str
 
 
-class AppSettings(DatabaseSettings):
+class MessagingSettings(BaseEnvSettings):
+    rabbitmq_user: str
+    rabbitmq_password: str
+    rabbitmq_host: str
+    rabbitmq_port: int
+    rabbitmq_vhost: str = "/"
+    rabbitmq_max_retry_attempts: int = Field(default=3, ge=0)
+    rabbitmq_retry_delay_ms: int = Field(default=5_000, gt=0)
+    rabbitmq_connection_max_attempts: int = Field(default=10, ge=1)
+    rabbitmq_connection_retry_delay_ms: int = Field(default=500, gt=0)
+    celery_catalog_sync_interval_seconds: float = Field(default=5_000, gt=0)
+    celery_photo_outbox_interval_seconds: float = Field(default=5, gt=0)
+
+
+class AppSettings(DatabaseSettings, MessagingSettings):
     token: str
     admin_name: str
     admin_id: str
@@ -45,15 +59,6 @@ class AppSettings(DatabaseSettings):
     seed_places_source: Literal["kmz", "csv", "both"] = "kmz"
     places_csv_path: str = "geo_data/places.csv"
     seed_places: bool
-    rabbitmq_user: str
-    rabbitmq_password: str
-    rabbitmq_host: str
-    rabbitmq_port: int
-    rabbitmq_vhost: str = "/"
-    rabbitmq_max_retry_attempts: int = Field(default=3, ge=0)
-    rabbitmq_retry_delay_ms: int = Field(default=5_000, gt=0)
-    rabbitmq_connection_max_attempts: int = Field(default=10, ge=1)
-    rabbitmq_connection_retry_delay_ms: int = Field(default=500, gt=0)
     s3_endpoint: str = Field(default="http://localhost:59000", validation_alias="URBEX_S3_ENDPOINT")
     s3_access_key: str = Field(default="local-minio", validation_alias="URBEX_S3_ACCESS_KEY")
     s3_secret_key: str = Field(default="local-minio-change-me", validation_alias="URBEX_S3_SECRET_KEY")
@@ -69,3 +74,8 @@ def get_app_settings() -> AppSettings:
 @lru_cache(maxsize=1)
 def get_database_settings() -> DatabaseSettings:
     return DatabaseSettings()
+
+
+@lru_cache(maxsize=1)
+def get_messaging_settings() -> MessagingSettings:
+    return MessagingSettings()

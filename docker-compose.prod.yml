@@ -174,7 +174,7 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
-      rabbitmq-topology:
+      celery-topology:
         condition: service_completed_successfully
       elasticsearch:
         condition: service_healthy
@@ -183,7 +183,7 @@ services:
       options:
         max-size: 10m
         max-file: '3'
-  places-worker:
+  worker:
     build:
       context: .
       dockerfile: bot/Dockerfile
@@ -204,7 +204,7 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
-      rabbitmq-topology:
+      celery-topology:
         condition: service_completed_successfully
       elasticsearch:
         condition: service_healthy
@@ -214,9 +214,51 @@ services:
         max-size: 10m
         max-file: '3'
     command:
-    - python
-    - -m
-    - application.workers.places_bootstrap_worker
+    - celery
+    - -A
+    - infrastructure.messaging.celery_app:app
+    - worker
+    - --loglevel=INFO
+    - --concurrency=2
+    - --queues=urbexfinder.tasks
+    - --hostname=urbexfinder@%h
+  celery-beat:
+    build:
+      context: .
+      dockerfile: bot/Dockerfile
+      target: production
+    image: telegram-bot:prod
+    restart: unless-stopped
+    init: true
+    env_file:
+    - ./.env
+    volumes:
+    - ./data/bot_logs:/app/logs
+    depends_on:
+      db:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+      loki:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      celery-topology:
+        condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    command:
+    - celery
+    - -A
+    - infrastructure.messaging.celery_app:app
+    - beat
+    - --loglevel=INFO
+    - --schedule=/tmp/urbex-celerybeat-schedule
   migrations:
     build:
       context: .
@@ -234,7 +276,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-  rabbitmq-topology:
+  celery-topology:
     build:
       context: .
       dockerfile: bot/Dockerfile
@@ -244,7 +286,7 @@ services:
     command:
     - python
     - -m
-    - infrastructure.messaging.rabbitmq.exchange_queue_topology
+    - infrastructure.messaging.celery_topology
     env_file:
     - ./.env
     volumes:

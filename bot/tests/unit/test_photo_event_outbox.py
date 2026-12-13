@@ -28,11 +28,10 @@ async def test_publishes_before_removing_event(monkeypatch):
     async def publish(**kwargs):
         assert session.execute.await_count == 1
         assert kwargs['message'] == payload
-        assert kwargs['routing_key'] == 'places.photo.s3.delete'
-        assert kwargs['exchange_name'] == outbox.EXCHANGE_NAME
+        assert kwargs['task_name'] == 'places.photo.s3.delete'
 
     publisher = AsyncMock(side_effect=publish)
-    monkeypatch.setattr(outbox, 'publish_message', publisher)
+    monkeypatch.setattr(outbox, 'publish_command', publisher)
     await outbox.publish_pending_photo_events(factory)
     publisher.assert_awaited_once()
     delete_call = session.execute.await_args_list[1]
@@ -43,7 +42,7 @@ async def test_publishes_before_removing_event(monkeypatch):
 async def test_broker_failure_keeps_event_for_retry(monkeypatch):
     event = {'id': 1, 'routing_key': 'places.photo.s3.delete', 'payload': {}}
     factory, session = session_factory([event])
-    monkeypatch.setattr(outbox, 'publish_message', AsyncMock(side_effect=RuntimeError('unavailable')))
+    monkeypatch.setattr(outbox, 'publish_command', AsyncMock(side_effect=RuntimeError('unavailable')))
     with pytest.raises(RuntimeError, match='unavailable'):
         await outbox.publish_pending_photo_events(factory)
     assert session.execute.await_count == 1
@@ -53,6 +52,6 @@ async def test_broker_failure_keeps_event_for_retry(monkeypatch):
 async def test_empty_outbox_does_not_publish(monkeypatch):
     factory, session = session_factory([None])
     publisher = AsyncMock()
-    monkeypatch.setattr(outbox, 'publish_message', publisher)
+    monkeypatch.setattr(outbox, 'publish_command', publisher)
     await outbox.publish_pending_photo_events(factory)
     publisher.assert_not_awaited()

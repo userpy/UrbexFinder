@@ -19,7 +19,7 @@
 | OSINT-отчёт | SearXNG (XNG) | Подробный отчёт по месту из открытых источников (кнопка в карточке). |
 | Семантическое ранжирование | BGE-M3, BGE-Reranker-v2-M3 | Локальная сортировка кандидатов OSINT; не заменяет географическую проверку источников. |
 | Фотографии | MinIO, boto3 | S3-совместимое объектное хранилище фотографий для веб/API-части. |
-| Фоновые задачи | RabbitMQ, aio-pika, Python-воркер | Импорт мест, удаление дубликатов, дополнение адресов и индексация; повторные попытки и dead-letter queue для неудачных задач. |
+| Фоновые задачи | RabbitMQ, Celery, Celery Beat | Импорт мест, удаление дубликатов, дополнение адресов и индексация; повторные попытки и dead-letter queue для неудачных задач. |
 | Логирование | Loguru, Grafana Loki, Grafana | Логи сайта, бота и воркера, их сбор и просмотр. |
 | Инфраструктура | Docker, Docker Compose, Poetry | Сборка, запуск сервисов и управление зависимостями бота. |
 | Тестирование | pytest, pytest-asyncio, Node.js test runner, Playwright | Модульные, интеграционные и браузерные тесты. |
@@ -68,8 +68,10 @@ Mail.ru не подключён: в используемом SearXNG нет го
 Telegram-интерфейс находится в `bot`, HTTP API — в `api`, веб-интерфейс —
 в `frontend`. Пакет `shared` содержит общие элементы каталога для бота и API.
 
-Бот публикует команду стартовой синхронизации в RabbitMQ, а отдельный
-`places-worker` выполняет импорт и индексацию. PostgreSQL хранит данные каталога,
+Бот отправляет Celery-задачу стартовой синхронизации через RabbitMQ.
+`worker` с двумя процессами выполняет импорт, индексацию, удаление фото из S3
+и публикацию событий outbox из общей очереди `urbexfinder.tasks`. `celery-beat` ставит периодические задачи в очереди.
+PostgreSQL хранит данные каталога,
 Elasticsearch обеспечивает поиск, MinIO хранит фотографии. Перед запуском
 бота и воркера одноразовые контейнеры применяют миграции БД и создают очереди.
 
@@ -78,17 +80,16 @@ Elasticsearch обеспечивает поиск, MinIO хранит фотог
 Локальный сайт в Docker доступен по адресу `http://localhost:3100`.
 Production Compose публикует frontend на порту 80 хоста.
 
-В репозитории четыре файла Docker Compose и два файла настроек:
+В репозитории три файла Docker Compose и два файла настроек:
 
 - `docker-compose.yml` — локальный сайт, Telegram-бот и их сервисы.
 - `docker-compose.prod.yml` — самостоятельный production-стек, без монтирования исходников.
 - `docker-compose.test.yml` — изолированные тесты API, бота, браузера и миграций.
-- `docker-compose.mini.yaml` — бот, БД, RabbitMQ, воркер и необходимый Elasticsearch; без сайта, API-сервера, MinIO и мониторинга.
 - `.env` — локальные настройки всех компонентов и секреты (не входит в Git).
 - `.env.example` — единый шаблон; копировать только при первом запуске, не поверх заполненного `.env`.
 
 API, миграции и инициализация хранилища читают общий `.env` через `env_file`.
-Бот и `places-worker` также получают настройки только через `env_file`, без
+Бот и `worker` также получают настройки только через `env_file`, без
 дублирующих блоков `environment`. API, бот и worker напрямую читают общие
 `URBEX_ELASTICSEARCH_URL/USER/PASSWORD` из `.env`.
 У `web` остаются только две явно передаваемые переменные: `API_INTERNAL_URL`
@@ -188,25 +189,70 @@ OSINT разделён по ответственности внутри `api/inf
 - `URBEX_ELASTICSEARCH_URL`, `URBEX_ELASTICSEARCH_USER`, `URBEX_ELASTICSEARCH_PASSWORD`.
 - `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `RABBITMQ_HOST`, `RABBITMQ_PORT`.
 
-RabbitMQ topology для стартовой синхронизации мест:
-- topic exchange: `bot.commands.exchange`;
-- queue: `bot.commands`;
-- routing/binding key: `places.bootstrap.requested`;
-- retry exchange/queue: `bot.commands.retry.exchange` / `bot.commands.retry`;
-- dead-letter exchange/queue: `bot.commands.dead.exchange` / `bot.commands.dead`;
-- `RABBITMQ_MAX_RETRY_ATTEMPTS` задаёт число повторов временно упавшей команды;
-- `RABBITMQ_RETRY_DELAY_MS` задаёт задержку между попытками;
-- `RABBITMQ_CONNECTION_MAX_ATTEMPTS` задаёт число попыток подключения
-  topology-сервиса при старте;
-- `RABBITMQ_CONNECTION_RETRY_DELAY_MS` задаёт начальную задержку между попытками
-  подключения (далее используется exponential backoff до 5 секунд);
-- модуль `exchange_queue_topology.py` создаёт topology до запуска bot и worker;
-- `ENQUEUE_PLACES_SYNC_ON_STARTUP` включает публикацию startup-команды.
+Celery использует RabbitMQ как брокер:
 
-Некорректные JSON-сообщения и неизвестные routing key сразу попадают
-в dead-letter queue. Ошибки бизнес-обработчика повторяются с задержкой, а после
-исчерпания лимита перемещаются в `bot.commands.dead`.
-RabbitMQ хранит свои данные в `./data/rabbit_mq_data`.
+- durable direct exchange: `urbexfinder`;
+- единая рабочая очередь и binding/routing key: `urbexfinder.tasks`;
+- все задачи (импорт, индексация, фото, outbox и тестовая команда) идут в эту очередь;
+- dead-letter exchange/queue: `bot.commands.dead.exchange` / `bot.commands.dead`;
+- `RABBITMQ_MAX_RETRY_ATTEMPTS` — число повторов задачи (по умолчанию 3);
+- `RABBITMQ_RETRY_DELAY_MS` — задержка повтора (по умолчанию 5000 мс);
+- `RABBITMQ_CONNECTION_MAX_ATTEMPTS` — лимит повторов подключения/публикации;
+- `RABBITMQ_CONNECTION_RETRY_DELAY_MS` — начальная задержка повторов публикации
+  и объявления очередей; затем задержка растёт до 5 секунд;
+- `CELERY_PHOTO_OUTBOX_INTERVAL_SECONDS` — период опроса outbox (по умолчанию 5 с);
+- `CELERY_CATALOG_SYNC_INTERVAL_SECONDS` — период индексации (по умолчанию 5000 с,
+  сохранён прежний фактический интервал);
+- `celery-topology` создаёт очереди и DLQ до запуска бота, worker и Beat;
+- `ENQUEUE_PLACES_SYNC_ON_STARTUP` включает задачу импорта/индексации при старте бота.
+
+Celery публикует persistent JSON-задачи с publisher confirms и `mandatory=True`:
+ошибка маршрутизации не позволяет удалить событие из outbox. Workers используют
+поздний ACK и prefetch multiplier=1 (до двух неподтверждённых обычных задач
+при concurrency=2). Ошибки выполнения повторяются; `ValueError`/`TypeError`
+и исчерпание попыток приводят к Reject и отправке в DLQ средствами RabbitMQ.
+При невозможности опубликовать повтор исходная задача возвращается в очередь.
+Результаты задач не сохраняются в отдельный backend; диагностика доступна в логах
+и DLQ. Доставка допускает повторное выполнение. Потеря процесса worker возвращает
+неподтверждённую задачу в очередь; такие аварийные доставки не ограничиваются
+счётчиком обычных retries.
+
+`worker` запускается с concurrency=2: два процесса читают одну очередь и каждый
+умеет выполнять любой тип задачи. Если оба процесса заняты, остальные задачи ждут.
+PostgreSQL advisory lock сериализует импорт и полную индексацию, в том числе
+между этими двумя процессами.
+Для одного расписания запускайте только один `celery-beat`. Планировщик добавляет
+задачи после истечения интервала; импорт при старте бота выполняется отдельно.
+Просроченные периодические задачи пропускаются, чтобы не накапливать старые опросы.
+RabbitMQ хранит данные в `./data/rabbit_mq_data`.
+
+### Переход на общую очередь Celery
+
+Текущая схема: exchange `urbexfinder` → очередь `urbexfinder.tasks` → сервис
+`worker` с двумя процессами. Задачи сохраняют прежние имена `places.*`.
+
+Перед заменой Compose-файла остановите бот, прежние workers и Beat средствами
+старой конфигурации. Это могут быть `places-worker`, `photos-worker`, `celery-beat`;
+в версии до Celery достаточно остановить `bot` и `places-worker`. RabbitMQ и БД
+оставьте запущенными. После получения нового кода выполните из корня репозитория:
+
+```bash
+docker compose build bot worker celery-beat celery-topology
+docker compose run --rm --no-deps celery-topology
+docker compose run --rm --no-deps worker python -m infrastructure.messaging.migrate_legacy
+docker compose up -d bot worker celery-beat
+```
+
+Для production во всех командах добавьте `-f docker-compose.prod.yml` после
+`docker compose`. Перенос читает сначала `bot.commands.retry`, затем `bot.commands`,
+`bot.celery.places` и `bot.celery.photos`. Отсутствующие очереди пропускаются.
+Старые JSON-команды преобразуются в Celery; существующие Celery-сообщения
+перепубликуются в общую очередь с сохранением тела, ID, retries, ETA и срока действия.
+Старое сообщение подтверждается только после подтверждения новой публикации брокером.
+При сбое исходное сообщение остаётся в очереди; повторный запуск допустим, но при
+аварии между публикацией и ACK возможен дубль. Неизвестная задача останавливает
+перенос и остаётся в исходной очереди для разбора. DLQ скрипт не переотправляет,
+старые очереди автоматически не удаляет.
 
 Дополнительно:
 - `TG_CHANNEL_ID` - ID Telegram-канала.
@@ -223,7 +269,7 @@ RabbitMQ хранит свои данные в `./data/rabbit_mq_data`.
   (замените пример из `.env.example` своим случайным паролем). Этот же пароль
   используют API, бот, worker и healthcheck. При пустом значении Compose выдаст ошибку.
   После изменения настроек пересоздайте контейнеры:
-  `docker compose up -d elasticsearch api bot places-worker`
+  `docker compose up -d elasticsearch api bot worker`
   (для production добавьте `-f docker-compose.prod.yml` после `docker compose`).
   Если пароль пользователя `elastic` уже был установлен в существующем томе,
   смените его через API Elasticsearch или `elasticsearch-reset-password`, затем
@@ -242,37 +288,26 @@ RabbitMQ хранит свои данные в `./data/rabbit_mq_data`.
    миграции API до запуска бота и worker.
 4. Сервисы будут доступны:
    - Бот в сервисе `bot`.
-   - Worker стартовой синхронизации в сервисе `places-worker`.
+   - Celery worker: сервис `worker`, два процесса для общей очереди.
+   - Планировщик периодических задач: `celery-beat`.
    - RabbitMQ AMQP: `localhost:5672`, Management UI: `localhost:15672`.
    - Postgres: `localhost:5432`.
    - Elasticsearch: `http://elasticsearch:9200` внутри Docker (порт на хост не публикуется).
    - Grafana: `localhost:3000`.
    - Loki: `localhost:3110`.
 
-Минимальный запуск бота (Docker)
--------------------------------
-`docker-compose.mini.yaml` запускается самостоятельно, с настройками из `.env`:
-
+Запуск только бота и фоновых задач (Docker)
+------------------------------------------
 ```bash
-docker compose -f docker-compose.mini.yaml up -d --build
-docker compose -f docker-compose.mini.yaml logs -f bot places-worker
+docker compose up -d --build bot worker celery-beat
+docker compose logs -f bot worker celery-beat
 ```
 
-В составе: бот, PostgreSQL/PostGIS, RabbitMQ и `places-worker`, а также
-Elasticsearch, необходимый для поиска и индексации мест. Одноразовые сервисы
-`migrations` и `rabbitmq-topology` подготавливают схему БД и очереди до запуска
-бота и воркера. Сайт, API-сервер, MinIO, Loki и Grafana не запускаются.
-Логи доступны через `docker compose logs`.
-
-Для сидинга задайте в `.env` `SEED_PLACES=True`,
-`ENQUEUE_PLACES_SYNC_ON_STARTUP=True` и `SEED_PLACES_SOURCE=kmz`, `csv` или `both`.
-Пути к исходным файлам должны быть доступны внутри `/app` (каталог `bot` на хосте).
-
-Проект `urbexfinder-mini` использует отдельные volumes для БД, очередей и поиска;
-данные основного Compose автоматически не переносятся. Перед запуском остановите
-основной стек, чтобы освободить порты и не запускать два экземпляра одного бота.
-Остановка минимального стека с сохранением данных:
-`docker compose -f docker-compose.mini.yaml down`.
+Compose также запустит зависимости: PostgreSQL, миграции, RabbitMQ,
+`celery-topology`, Elasticsearch и Loki. Для удаления S3-фото должен быть доступен
+endpoint из `URBEX_S3_ENDPOINT` (например, отдельно запущенный MinIO).
+Для импорта задайте `SEED_PLACES=True`, `ENQUEUE_PLACES_SYNC_ON_STARTUP=True`
+и `SEED_PLACES_SOURCE=kmz`, `csv` или `both`.
 
 Контейнеры Docker Compose
 ----------------------------
@@ -282,13 +317,14 @@ Compose формирует имена контейнеров из имени п�
 |---|---|
 | `web` | Next.js сайт. HTTP-запросы и ошибки приложения отправляются в Loki с меткой `job="urbex_web"`; query string не записывается, токены экспорта маскируются. |
 | `bot` | Основной долгоживущий процесс Telegram-бота. Запускает `python main.py`, получает обновления Telegram через long polling, обрабатывает команды, читает и изменяет данные в PostgreSQL, ищет места через Elasticsearch и отправляет логи в Loki. При включённом `ENQUEUE_PLACES_SYNC_ON_STARTUP` публикует в RabbitMQ команду синхронизации мест. |
-| `places-worker` | Долгоживущий consumer RabbitMQ. По команде `places.bootstrap.requested` при необходимости загружает места из KMZ, удаляет дубликаты, дополняет адреса из CSV и пересоздаёт поисковый индекс Elasticsearch. При временной ошибке сообщение повторяется, а после исчерпания попыток попадает в dead-letter queue. |
-| `migrations` | Одноразовый контейнер: после готовности PostgreSQL выполняет `python -m bootstrap.migrate` и завершается. `bot` и `places-worker` запускаются только после его успешного завершения. |
-| `rabbitmq-topology` | Одноразовый контейнер: после готовности RabbitMQ создаёт durable exchange, основную очередь, retry-очередь, dead-letter-очередь и bindings, затем завершается. `bot` и `places-worker` ждут его успешного завершения. |
+| `worker` | Celery worker с concurrency=2 для общей очереди `urbexfinder.tasks`: импорт, индексация, удаление S3-фото и публикация outbox. |
+| `celery-beat` | Единственный планировщик периодической индексации и отправки photo outbox. |
+| `migrations` | Одноразовый контейнер: после готовности PostgreSQL выполняет `python -m bootstrap.migrate` и завершается. `bot` и `worker` запускаются только после его успешного завершения. |
+| `celery-topology` | Одноразовый контейнер: создаёт exchange `urbexfinder`, рабочую очередь `urbexfinder.tasks` и DLQ. Бот, worker и Beat ждут его успешного завершения. |
 | `db` | PostgreSQL 15 — основное хранилище данных бота: пользователей, ролей, мест и ресурсов. Healthcheck не даёт зависимым сервисам стартовать до готовности БД. В локальном Compose порт `5432` опубликован на хост. |
 | `elasticsearch` | Общий Elasticsearch 7.17.11 для бота и сайта. Единый индекс `urbex_places_v1`, данные в `./data/elasticsearch_data`. Доступ только внутри Docker. |
 | `searxng` | Метапоисковик SearXNG (XNG) для OSINT-отчёта в карточке места. JSON API включён в `searxng/settings.yml`; доступ только из внутренней сети Docker. |
-| `rabbitmq` (`rabbitmq`) | Брокер сообщений между `bot` и `places-worker`. AMQP доступен на порту `5672`, web-панель управления — на `15672`. Очереди и сообщения хранятся в папке `./data/rabbit_mq_data`. |
+| `rabbitmq` (`rabbitmq`) | Брокер Celery для бота, worker и Beat. AMQP доступен на порту `5672`, web-панель управления — на `15672`. Очереди и сообщения хранятся в папке `./data/rabbit_mq_data`. |
 | `loki` (`loki`) | Собирает и хранит логи приложения. Внутренний HTTP API `3100` доступен на хосте как `3110`; данные хранятся в локальной папке `./data/loki_data`. |
 | `grafana` (`grafana`) | Web-интерфейс для запроса и визуализации логов из Loki. Открывается на `http://localhost:3000`, а настройки, подключённые источники и dashboards хранятся в папке `./data/grafana_data`. |
 
@@ -398,7 +434,7 @@ Elasticsearch, RabbitMQ AMQP и Loki. Оба Compose-файла использу
 3. Проверьте состояние:
    `docker compose -f docker-compose.prod.yml ps`
 4. Посмотрите логи приложения:
-   `docker compose -f docker-compose.prod.yml logs -f bot places-worker`
+   `docker compose -f docker-compose.prod.yml logs -f bot worker celery-beat`
 
 Grafana (`3000`) и RabbitMQ Management (`15672`) слушают только
 `127.0.0.1` сервера. Для доступа с рабочего компьютера используйте SSH-туннель
@@ -412,10 +448,16 @@ Grafana (`3000`) и RabbitMQ Management (`15672`) слушают только
    Для первого запуска установите `SEED_PLACES=True` в `.env`, чтобы загрузить места из KMZ.
 2. Примените миграции БД:
    `docker compose run --rm migrations`
-3. Запустите бота:
+3. Подготовьте очереди:
+   `poetry run python -m infrastructure.messaging.celery_topology`
+4. Запустите бота:
    `poetry run python main.py`
-4. В отдельном терминале запустите worker:
-   `poetry run python -m application.workers.places_bootstrap_worker`
+5. В отдельных терминалах запустите worker и планировщик:
+
+   ```bash
+   poetry run celery -A infrastructure.messaging.celery_app:app worker -l INFO -c 2 -Q urbexfinder.tasks -n urbexfinder@%h
+   poetry run celery -A infrastructure.messaging.celery_app:app beat -l INFO --schedule=/tmp/urbex-celerybeat-schedule
+   ```
 
 Тесты
 -----
@@ -641,7 +683,7 @@ docker compose -f docker-compose.prod.yml exec api python -m bootstrap.cli reind
 ```
 
 Если используете автоматический CSV-импорт через бота, после обновления кода
-пересоберите образы: `docker compose -f docker-compose.prod.yml up -d --build bot places-worker`.
+пересоберите образы: `docker compose -f docker-compose.prod.yml up -d --build bot worker celery-beat celery-topology`.
 
 CSV должен быть в UTF-8 (BOM допустим), с разделителем-запятой и заголовками
 `name,latitude,longitude`. Дополнительные поля: `description,type,category,full_address`.
@@ -661,9 +703,9 @@ CSV должен быть в UTF-8 (BOM допустим), с разделите
 - Логи пишутся в `bot/logs/`.
 - При старте бот:
   - публикует в RabbitMQ команду `places.bootstrap.requested`;
-  - `places-worker` загружает места из KMZ;
+  - `worker` загружает места из KMZ;
   - worker обновляет адреса и переиндексирует Elasticsearch;
-  - consumer отправляет ACK только после успешной обработки.
+  - Celery worker отправляет ACK после успешной обработки задачи.
 - Перед reverse geocoding бот пытается восстановить отсутствующие `full_address`
   из `bot/geo_data/lat_lon_full_address.csv` по координатам `lat/lon`.
 
@@ -671,17 +713,17 @@ CSV должен быть в UTF-8 (BOM допустим), с разделите
 
 Поддерживается `bot/geo_data/places.csv` в UTF-8 (в том числе BOM), с разделителем `,` или `;`. Обязательные колонки: `name,latitude,longitude` (также поддерживаются `lat,lon`). Дополнительные: `description,type,category,full_address` (или `address`). Числа с десятичной запятой должны быть корректно заключены в кавычки либо использовать `;` как разделитель.
 
-В `.env` и `.env.example` добавлены `PLACES_CSV_PATH=geo_data/places.csv` и `SEED_PLACES_SOURCE=kmz|csv|both`. `SEED_PLACES=True` включает импорт при стартовой задаче бота; `both` сначала обрабатывает KMZ, затем CSV. После изменения настроек пересоздайте бота и worker: `docker compose up -d bot places-worker`. По умолчанию автоматическое заполнение остаётся выключенным. `CSV_PATH` — прежний файл дополнения адресов, это отдельная настройка.
+В `.env` и `.env.example` добавлены `PLACES_CSV_PATH=geo_data/places.csv` и `SEED_PLACES_SOURCE=kmz|csv|both`. `SEED_PLACES=True` включает импорт при стартовой задаче бота; `both` сначала обрабатывает KMZ, затем CSV. После изменения настроек пересоздайте бота и worker: `docker compose up -d bot worker`. По умолчанию автоматическое заполнение остаётся выключенным. `CSV_PATH` — прежний файл дополнения адресов, это отдельная настройка.
 
 Явный запуск CSV-импорта независимо от `SEED_PLACES`:
 
 ```bash
 # Проверка без добавления мест
-docker compose exec places-worker python -m application.startup.import_places_csv --dry-run
+docker compose exec worker python -m application.startup.import_places_csv --dry-run
 # Импорт настроенного файла
-docker compose exec places-worker python -m application.startup.import_places_csv
+docker compose exec worker python -m application.startup.import_places_csv
 # Другой файл внутри контейнера
-docker compose exec places-worker python -m application.startup.import_places_csv --path geo_data/another.csv
+docker compose exec worker python -m application.startup.import_places_csv --path geo_data/another.csv
 ```
 
 Совпадения координат с точностью 6 знаков пропускаются, включая дубликаты внутри CSV. Существующие карточки не перезаписываются. ID из файла, оценки, жалобы и состояния публикации не импортируются; новые ID создаёт база. Новые записи из CSV сразу получают статус `published` и доступны в поиске сайта и бота после обновления индексов. Ошибка в любой строке отменяет весь импорт; сначала исправьте указанную строку и повторите. В CSV-режиме нет автоматических запросов внешнего геокодера.

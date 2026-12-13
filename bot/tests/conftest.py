@@ -12,6 +12,15 @@ BOT_ROOT = Path(__file__).resolve().parents[1]
 if str(BOT_ROOT) not in sys.path:
     sys.path.insert(0, str(BOT_ROOT))
 
+# Never load production broker credentials from .env while importing Celery.
+# Broker integration tests explicitly supply their isolated connection instead.
+os.environ.update(
+    RABBITMQ_USER="test", RABBITMQ_PASSWORD="test",
+    RABBITMQ_HOST="localhost", RABBITMQ_PORT="5672", RABBITMQ_VHOST="/",
+    RABBITMQ_MAX_RETRY_ATTEMPTS="3", RABBITMQ_RETRY_DELAY_MS="5000",
+    CELERY_CATALOG_SYNC_INTERVAL_SECONDS="5000", CELERY_PHOTO_OUTBOX_INTERVAL_SECONDS="5",
+)
+
 from infrastructure.db.PgDb import AsyncDatabase
 
 

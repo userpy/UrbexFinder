@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import application.workers.handlers.handle_photo_s3_delete as handler
-import application.workers.places_bootstrap_worker as worker
 import infrastructure.storage.s3 as storage
 
 
@@ -29,20 +28,6 @@ async def test_s3_failure_reaches_consumer(monkeypatch):
     monkeypatch.setattr(handler, 'S3Storage', lambda settings: SimpleNamespace(delete_object=delete))
     with pytest.raises(RuntimeError, match='S3 unavailable'):
         await handler.handle_photo_s3_delete({'object_key': 'photos/test.jpg'}, settings=object())
-
-
-async def test_worker_dispatches_deletion(monkeypatch):
-    consume = AsyncMock()
-    delete = AsyncMock()
-    monkeypatch.setattr(worker, 'consume_rabbitmq_topic', consume)
-    monkeypatch.setattr(worker, 'handle_photo_s3_delete', delete)
-    settings = object()
-    await worker.consume_topic(settings=settings)
-    options = consume.call_args.kwargs
-    assert 'places.photo.s3.delete' in options['routing_keys']
-    payload = {'object_key': 'photos/test.jpg'}
-    await options['message_handler'](payload, 'places.photo.s3.delete')
-    delete.assert_awaited_once_with(payload, settings=settings)
 
 
 async def test_storage_deletes_from_configured_bucket_and_closes_client(monkeypatch):
