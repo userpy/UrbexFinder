@@ -66,11 +66,13 @@ def wait_for_message(queue, timeout=15):
 
 def test_real_retry_then_success_and_exhaustion_to_dlq(broker_app):
     attempts = {}
+    deliveries = []
     finished = threading.Event()
 
     @broker_app.task(name='test.delivery', base=ReliableTask, bind=True, shared=False)
     def delivery(self, key):
         attempts.setdefault(key, []).append(self.request.retries)
+        deliveries.append(dict(self.request.delivery_info))
         if key == 'fail' or self.request.retries == 0:
             raise ConnectionError('transient test failure')
         finished.set()
@@ -89,6 +91,9 @@ def test_real_retry_then_success_and_exhaustion_to_dlq(broker_app):
             assert message.headers['x-death'][0]['queue'] == TASK_QUEUE
             message.ack()
         assert attempts['fail'] == [0, 1, 2]
+        assert len(deliveries) == 5
+        assert all(info['exchange'] == 'urbexfinder' for info in deliveries)
+        assert all(info['routing_key'] == 'urbexfinder.tasks' for info in deliveries)
 
 
 def test_unknown_task_is_dead_lettered(broker_app):
@@ -121,6 +126,7 @@ def test_legacy_command_becomes_celery_message(broker_app, monkeypatch):
             assert migrated.headers['task'] == TEST_TASK
             assert migrated.headers['id'] == 'legacy-test'
             assert migrated.headers['retries'] == 1
+            assert migrated.delivery_info['exchange'] == 'urbexfinder'
             assert json.loads(migrated.body)[0] == [{'message': 'migration', 'message_id': 'legacy-test'}]
             migrated.ack()
             assert legacy.get() is None

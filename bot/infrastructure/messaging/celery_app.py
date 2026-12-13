@@ -57,6 +57,15 @@ def create_celery_app(settings: MessagingSettings) -> Celery:
         task_default_exchange_type="direct",
         task_default_routing_key=TASK_QUEUE,
         task_create_missing_queues=False,
+        # A direct queue alone lets Celery publish via RabbitMQ's default
+        # exchange (""). Set both fields so tasks really use our named exchange.
+        task_routes={
+            "*": {
+                "queue": TASK_QUEUE,
+                "exchange": TASK_EXCHANGE.name,
+                "routing_key": TASK_QUEUE,
+            },
+        },
         task_serializer="json",
         accept_content=["json"],
         task_default_delivery_mode="persistent",

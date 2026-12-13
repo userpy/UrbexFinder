@@ -49,6 +49,8 @@ def test_routes_schedules_and_delivery_guarantees(celery_app):
         assert route['queue'].name == 'urbexfinder.tasks'
         assert route['queue'].exchange.name == 'urbexfinder'
         assert route['queue'].routing_key == 'urbexfinder.tasks'
+        assert route['exchange'] == 'urbexfinder'
+        assert route['routing_key'] == 'urbexfinder.tasks'
         assert route['queue'].durable
         assert route['queue'].queue_arguments['x-dead-letter-exchange'] == DEAD_LETTER_EXCHANGE.name
     assert config.broker_transport_options['confirm_publish'] is True
