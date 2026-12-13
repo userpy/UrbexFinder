@@ -5,16 +5,26 @@ from typing import Optional, TypedDict
 
 from loguru import logger
 from urbex_shared.catalog import published_filter
+from urbex_shared.domain import NONEXISTENT_HIDE_THRESHOLD, hidden_by_reports
 from sqlalchemy import case, delete, func, select, update, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from application.social_ports import CancelReportResult, ReportResult
 from infrastructure.models import Place as PlaceModel
 from infrastructure.models import PlaceNonexistentReport as PlaceNonexistentReportModel
 from infrastructure.models import PlacePhoto as PlacePhotoModel
 from infrastructure.models import PlaceRating as PlaceRatingModel
 from infrastructure.models import PlaceReview as PlaceReviewModel
 from domain.decimal6 import d6 as Decimal6
+from domain.actors import Actor
+from domain.coordinates import Coordinates
+from domain.errors import EmptyReview, InvalidMediaReference, InvalidRating
+from domain.photos import MediaReference, PlacePhoto
+from domain.places import Place as DomainPlace
+from domain.ratings import PlaceRating, RatingSummary, RatingValue
+from domain.reports import NonexistentReport
+from domain.reviews import PlaceReview
 from infrastructure.services.reverse_geocode import reverse_geocode
 
 
@@ -37,7 +47,7 @@ class Place(TypedDict):
 
 class PlacesRepository:
     _MERGE_FIELDS = ("name", "description", "type", "category", "full_address")
-    _NONEXISTENT_REPORTS_HIDE_THRESHOLD = 10
+    _NONEXISTENT_REPORTS_HIDE_THRESHOLD = NONEXISTENT_HIDE_THRESHOLD
 
     def __init__(self, async_session: async_sessionmaker[AsyncSession]):
         self.async_session = async_session
@@ -168,6 +178,9 @@ class PlacesRepository:
         if latitude is None or longitude is None:
             return None
 
+        place = DomainPlace(None, name, Coordinates(latitude, longitude), status="published")
+        latitude, longitude = place.coordinates.latitude, place.coordinates.longitude
+
         async with self.async_session() as session:
             async with session.begin():
                 q = (
@@ -190,8 +203,8 @@ class PlacesRepository:
 
                 logger.info(f"[INFO] created place {name}")
                 new_place = PlaceModel(
-                    status="published",
-                    name=name,
+                    status=place.status,
+                    name=place.name,
                     description=description,
                     type=type_,
                     latitude=latitude,
@@ -301,28 +314,35 @@ class PlacesRepository:
 
         global_avg_raw = await session.scalar(select(func.avg(PlaceRatingModel.score)))
         global_avg = float(global_avg_raw or 0.0)
-        min_votes = 10.0
-        weighted = (
-            (rating_count / (rating_count + min_votes)) * rating_avg
-            + (min_votes / (rating_count + min_votes)) * global_avg
-            if rating_count > 0
-            else 0.0
-        )
+        summary = RatingSummary.calculate(rating_avg, rating_count, global_avg)
 
         await session.execute(
             update(PlaceModel)
             .where(PlaceModel.id == place_id)
             .values(
-                rating_avg=round(rating_avg, 2),
-                rating_count=rating_count,
-                rating_score=round(weighted, 3),
+                rating_avg=summary.average,
+                rating_count=summary.count,
+                rating_score=summary.weighted,
             )
         )
 
     async def upsert_place_rating(self, place_id: int, user_id: int, score: int) -> bool:
-        if score < 0 or score > 5:
+        """Compatibility entry point; zero historically means removing a rating."""
+        if type(score) is int and score == 0:
+            return await self.remove_rating(place_id, user_id)
+        try:
+            rating = PlaceRating(place_id, user_id, RatingValue(score))
+        except InvalidRating:
             return False
+        return await self.save_rating(rating)
 
+    async def save_rating(self, rating: PlaceRating) -> bool:
+        return await self._write_rating(rating.place_id, rating.author_id, rating.score.value)
+
+    async def remove_rating(self, place_id: int, user_id: int) -> bool:
+        return await self._write_rating(place_id, user_id, None)
+
+    async def _write_rating(self, place_id: int, user_id: int, score: int | None) -> bool:
         async with self.async_session() as session:
             async with session.begin():
                 place_exists = await session.scalar(
@@ -331,7 +351,7 @@ class PlacesRepository:
                 if place_exists is None:
                     return False
 
-                if score == 0:
+                if score is None:
                     await session.execute(
                         delete(PlaceRatingModel)
                         .where(PlaceRatingModel.place_id == place_id)
@@ -367,7 +387,7 @@ class PlacesRepository:
             )
             return int(count or 0)
 
-    async def report_place_nonexistent(self, place_id: int, user_id: int) -> dict:
+    async def report_place_nonexistent(self, place_id: int, user_id: int) -> ReportResult:
         async with self.async_session() as session:
             async with session.begin():
                 place_exists = await session.scalar(
@@ -375,6 +395,11 @@ class PlacesRepository:
                 )
                 if place_exists is None:
                     return {"added": False, "count": 0, "hidden": False, "not_found": True}
+
+                ratings_count = int(await session.scalar(
+                    select(func.count(PlaceRatingModel.id)).where(PlaceRatingModel.user_id == user_id)
+                ) or 0)
+                NonexistentReport.require_eligible(ratings_count)
 
                 stmt = (
                     insert(PlaceNonexistentReportModel)
@@ -409,7 +434,7 @@ class PlacesRepository:
                 return {
                     "added": added,
                     "count": count,
-                    "hidden": count >= self._NONEXISTENT_REPORTS_HIDE_THRESHOLD,
+                    "hidden": hidden_by_reports(count),
                     "not_found": False,
                 }
 
@@ -422,7 +447,7 @@ class PlacesRepository:
             )
             return report_id is not None
 
-    async def cancel_place_nonexistent_report(self, place_id: int, user_id: int) -> dict:
+    async def cancel_place_nonexistent_report(self, place_id: int, user_id: int) -> CancelReportResult:
         async with self.async_session() as session:
             async with session.begin():
                 place_exists = await session.scalar(
@@ -464,7 +489,7 @@ class PlacesRepository:
                 return {
                     "deleted": deleted,
                     "count": count,
-                    "hidden": count >= self._NONEXISTENT_REPORTS_HIDE_THRESHOLD,
+                    "hidden": hidden_by_reports(count),
                     "not_found": False,
                 }
 
@@ -475,23 +500,27 @@ class PlacesRepository:
         text: str,
         user_name: str | None = None,
     ) -> bool:
-        text = (text or "").strip()
-        if not text:
+        try:
+            review = PlaceReview(place_id, user_id, text, author_name=user_name)
+        except EmptyReview:
             return False
+        return await self.save_review(review)
 
+    async def save_review(self, review: PlaceReview) -> bool:
         async with self.async_session() as session:
             async with session.begin():
                 place_exists = await session.scalar(
-                    select(PlaceModel.id).where(PlaceModel.id == place_id)
+                    select(PlaceModel.id).where(PlaceModel.id == review.place_id)
                 )
                 if place_exists is None:
                     return False
                 session.add(
                     PlaceReviewModel(
-                        place_id=place_id,
-                        user_id=user_id,
-                        user_name=user_name,
-                        text=text,
+                        place_id=review.place_id,
+                        user_id=review.author_id,
+                        user_name=review.author_name,
+                        text=review.text,
+                        status=review.status,
                     )
                 )
                 return True
@@ -566,12 +595,18 @@ class PlacesRepository:
     async def delete_place_review(self, review_id: int, user_id: int) -> bool:
         async with self.async_session() as session:
             async with session.begin():
-                review_exists = await session.scalar(
-                    select(PlaceReviewModel.id)
+                row = await session.scalar(
+                    select(PlaceReviewModel)
                     .where(PlaceReviewModel.id == review_id)
                     .where(PlaceReviewModel.user_id == user_id)
                 )
-                if review_exists is None:
+                if row is None:
+                    return False
+                review = PlaceReview(
+                    row.place_id, row.user_id, row.text, id=row.id,
+                    status=row.status, author_name=row.user_name,
+                )
+                if not review.can_delete(Actor(user_id)):
                     return False
                 await session.execute(
                     delete(PlaceReviewModel)
@@ -598,29 +633,38 @@ class PlacesRepository:
         caption: str | None = None,
         user_name: str | None = None,
     ) -> bool:
-        if not file_id:
+        try:
+            photo = PlacePhoto(
+                place_id, user_id, MediaReference("telegram", file_id),
+                caption=caption, author_name=user_name,
+            )
+        except InvalidMediaReference:
             return False
+        return await self.save_photo(photo)
 
+    async def save_photo(self, photo: PlacePhoto) -> bool:
+        if photo.media.kind != "telegram":
+            raise InvalidMediaReference("Bot photo storage accepts Telegram references only")
         async with self.async_session() as session:
             async with session.begin():
                 place_exists = await session.scalar(
-                    select(PlaceModel.id).where(PlaceModel.id == place_id)
+                    select(PlaceModel.id).where(PlaceModel.id == photo.place_id)
                 )
                 if place_exists is None:
                     return False
                 session.add(
                     PlacePhotoModel(
-                        place_id=place_id,
-                        user_id=user_id,
-                        user_name=user_name,
-                        file_id=file_id,
-                        caption=caption,
-                        status="published",
+                        place_id=photo.place_id,
+                        user_id=photo.author_id,
+                        user_name=photo.author_name,
+                        file_id=photo.media.key,
+                        caption=photo.caption,
+                        status=photo.status,
                     )
                 )
                 return True
 
-    _PUBLIC_PHOTOS_SQL = """
+    _PUBLIC_PHOTOS_SQL = f"""
         SELECT f.* FROM (
             SELECT id, place_id, user_id, user_name, file_id,
                    NULL::text AS object_key, caption, created_at, status,
@@ -632,7 +676,7 @@ class PlacesRepository:
             FROM web_photos f JOIN web_users u ON u.id = f.author_id
         ) f JOIN places p ON p.id = f.place_id
         WHERE f.place_id = :place_id AND f.status = 'published'
-          AND p.status = 'published' AND p.nonexistent_reports_count < 10
+          AND p.status = 'published' AND p.nonexistent_reports_count < {NONEXISTENT_HIDE_THRESHOLD}
     """
 
     async def get_recent_photos(self, place_id: int, limit: int = 5) -> list[dict]:

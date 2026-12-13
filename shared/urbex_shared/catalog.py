@@ -5,7 +5,7 @@ standalone bot does not have website accounts. Telegram identities stay separate
 """
 from sqlalchemy import BigInteger, Column, DateTime, Integer, Numeric, String, Text, func
 
-NONEXISTENT_HIDE_THRESHOLD = 10
+from .domain import NONEXISTENT_HIDE_THRESHOLD
 
 
 class PlaceColumns:

@@ -1,5 +1,7 @@
 import html
 
+from urbex_shared.domain import MIN_RATINGS_TO_REPORT_NONEXISTENT
+
 from aiogram import Bot
 from aiogram.enums import ParseMode
 from aiogram.fsm.context import FSMContext
@@ -15,9 +17,6 @@ from infrastructure.db.PgDb import AsyncDatabase
 from infrastructure.services.clean_html import clean_html_to_text
 from infrastructure.services.pagination_new import PaginationControl
 from infrastructure.services.template_renderer import TemplateRenderer
-
-
-MIN_RATINGS_TO_REPORT_NONEXISTENT = 10
 
 
 class PlacesView:

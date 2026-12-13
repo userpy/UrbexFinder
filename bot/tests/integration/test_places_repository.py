@@ -4,6 +4,9 @@ import pytest
 from sqlalchemy import text
 
 from infrastructure.db.PgDb import AsyncDatabase
+from application.places import PlacesService
+from domain.actors import Actor
+from domain.errors import InsufficientRatings
 
 pytestmark = pytest.mark.integration
 
@@ -76,6 +79,16 @@ async def test_nonexistent_report_is_idempotent_and_can_be_cancelled(
     assert database.places is not None
     place_id = await _create_place(database)
 
+    # Ten distinct rated places per reporter, including the target place.
+    rated_places = [place_id]
+    for index in range(9):
+        rated_places.append(await _create_place(database, latitude=56 + index * .01))
+    async with database.engine.begin() as connection:
+        await connection.execute(
+            text("INSERT INTO place_ratings(place_id,user_id,score) VALUES (:place,:user,5)"),
+            [{"place": place, "user": user} for place in rated_places for user in range(1001, 1011)],
+        )
+
     first = await database.places.report_place_nonexistent(
         place_id,
         user_id=1001,
@@ -109,6 +122,9 @@ async def test_nonexistent_report_is_idempotent_and_can_be_cancelled(
     assert result["hidden"] is True
     assert await database.places.get_place_by_id(place_id) is None
 
+    # Removing eligibility must not prevent cancelling an existing report.
+    async with database.engine.begin() as connection:
+        await connection.execute(text("DELETE FROM place_ratings WHERE user_id=1010"))
     cancelled = await database.places.cancel_place_nonexistent_report(
         place_id,
         user_id=1010,
@@ -117,6 +133,32 @@ async def test_nonexistent_report_is_idempotent_and_can_be_cancelled(
     assert cancelled["count"] == 9
     assert cancelled["hidden"] is False
     assert await database.places.get_place_by_id(place_id) is not None
+
+
+async def test_report_repository_rejects_ineligible_user_without_writing(database):
+    place_id = await _create_place(database)
+    with pytest.raises(InsufficientRatings):
+        await database.places.report_place_nonexistent(place_id, user_id=1001)
+    async with database.engine.connect() as connection:
+        assert await connection.scalar(text("SELECT count(*) FROM place_nonexistent_reports")) == 0
+        assert await connection.scalar(text("SELECT nonexistent_reports_count FROM places WHERE id=:id"), {"id": place_id}) == 0
+
+
+async def test_application_contribution_lifecycle(database):
+    place_id = await _create_place(database)
+    service = PlacesService(database.places)
+    author, other = Actor(1001), Actor(1002)
+    assert await service.rate(place_id, author, 5)
+    assert await service.rate(place_id, author, 2)
+    place = await database.places.get_place_by_id(place_id)
+    assert (place["rating_count"], place["rating_avg"]) == (1, 2)
+    assert await service.remove_rating(place_id, author)
+    assert await database.places.get_user_place_rating(place_id, author.id) is None
+    assert await service.add_review(place_id, author, "  Обновление  ")
+    review = (await database.places.get_reviews_page(place_id))["items"][0]
+    assert review["text"] == "Обновление"
+    assert not await service.delete_review(review["id"], other)
+    assert await service.delete_review(review["id"], author)
 
 
 async def test_reviews_and_photos_are_scoped_to_their_author(

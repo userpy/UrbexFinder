@@ -4,11 +4,14 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from application.places import PlacesService
+from domain.actors import Actor
+from domain.errors import EmptyReview, InsufficientRatings, InvalidRating
+from domain.photos import MediaReference
+from urbex_shared.domain import NONEXISTENT_HIDE_THRESHOLD
+
 from presentation.place_social_service import PlaceSocialService
-from presentation.places_view import (
-    MIN_RATINGS_TO_REPORT_NONEXISTENT,
-    PlacesView,
-)
+from presentation.places_view import PlacesView
 from infrastructure.core.error_handler import catch_handler_errors
 from infrastructure.db.PgDb import AsyncDatabase
 from presentation.handlers.places import PAGE_SIZE, PlacesState
@@ -23,11 +26,15 @@ async def rate_place(callback: CallbackQuery, state: FSMContext, db: AsyncDataba
     place_id = int(place_id_raw)
     score = int(score_raw)
 
-    updated = await db.places.upsert_place_rating(
-        place_id=place_id,
-        user_id=callback.from_user.id,
-        score=score,
-    )
+    service = PlacesService(db.places)
+    actor = Actor(callback.from_user.id)
+    try:
+        updated = (
+            await service.remove_rating(place_id, actor)
+            if score == 0 else await service.rate(place_id, actor, score)
+        )
+    except InvalidRating:
+        updated = False
     if not updated:
         await callback.answer("Не удалось сохранить оценку", show_alert=True)
         return
@@ -66,9 +73,9 @@ async def cancel_place_missing_report(
     db: AsyncDatabase,
 ):
     place_id = int(callback.data.split("_")[3])
-    result = await db.places.cancel_place_nonexistent_report(
+    result = await PlacesService(db.places).cancel_missing_report(
         place_id=place_id,
-        user_id=callback.from_user.id,
+        actor=Actor(callback.from_user.id),
     )
     if result["not_found"]:
         await callback.answer("Место не найдено", show_alert=True)
@@ -94,29 +101,26 @@ async def cancel_place_missing_report(
         if "message is not modified" not in str(error):
             raise
 
-    await callback.answer(f"Отметка отменена. Отметок: {result['count']}/10")
+    await callback.answer(f"Отметка отменена. Отметок: {result['count']}/{NONEXISTENT_HIDE_THRESHOLD}")
 
 
 @router.callback_query(F.data.startswith("place_missing_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
 async def report_place_missing(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase):
     place_id = int(callback.data.split("_")[2])
-    user_ratings_count = await db.places.get_user_ratings_count(
-        user_id=callback.from_user.id,
-    )
-    if user_ratings_count < MIN_RATINGS_TO_REPORT_NONEXISTENT:
+    try:
+        result = await PlacesService(db.places).report_missing(
+            place_id=place_id, actor=Actor(callback.from_user.id),
+        )
+    except InsufficientRatings as error:
         await callback.answer(
             "Чтобы отметить место как несуществующее, сначала оцените "
-            f"{MIN_RATINGS_TO_REPORT_NONEXISTENT} мест. "
-            f"Сейчас: {user_ratings_count}/{MIN_RATINGS_TO_REPORT_NONEXISTENT}",
+            f"{error.required} мест. "
+            f"Сейчас: {error.actual}/{error.required}",
             show_alert=True,
         )
         return
 
-    result = await db.places.report_place_nonexistent(
-        place_id=place_id,
-        user_id=callback.from_user.id,
-    )
     if result["not_found"]:
         await callback.answer("Место не найдено", show_alert=True)
         return
@@ -157,7 +161,7 @@ async def report_place_missing(callback: CallbackQuery, state: FSMContext, db: A
         if "message is not modified" not in str(error):
             raise
 
-    await callback.answer(f"Спасибо! Отметок: {result['count']}/10")
+    await callback.answer(f"Спасибо! Отметок: {result['count']}/{NONEXISTENT_HIDE_THRESHOLD}")
 
 
 @router.callback_query(F.data.startswith("review_show_"), StateFilter(PlacesState.industrial_and_abandoned_places))
@@ -184,9 +188,9 @@ async def delete_all_my_reviews(callback: CallbackQuery, db: AsyncDatabase):
     _, _, _, place_id_raw, offset_raw = callback.data.split("_")
     place_id = int(place_id_raw)
     offset = max(0, int(offset_raw))
-    deleted_count = await db.places.delete_all_user_reviews(
+    deleted_count = await PlacesService(db.places).delete_own_reviews(
         place_id=place_id,
-        user_id=callback.from_user.id,
+        actor=Actor(callback.from_user.id),
     )
     if deleted_count == 0:
         await callback.answer("У вас нет отзывов для удаления", show_alert=True)
@@ -212,7 +216,7 @@ async def delete_my_review(callback: CallbackQuery, db: AsyncDatabase):
     review_id = int(review_id_raw)
     offset = max(0, int(offset_raw))
 
-    deleted = await db.places.delete_place_review(review_id=review_id, user_id=callback.from_user.id)
+    deleted = await PlacesService(db.places).delete_review(review_id, Actor(callback.from_user.id))
     if not deleted:
         await callback.answer("Можно удалить только свой отзыв", show_alert=True)
         return
@@ -292,9 +296,9 @@ async def delete_all_my_photos(
 ):
     _, _, _, place_id_raw, _ = callback.data.split("_")
     place_id = int(place_id_raw)
-    deleted_count = await db.places.delete_all_user_photos(
+    deleted_count = await PlacesService(db.places).delete_own_photos(
         place_id=place_id,
-        user_id=callback.from_user.id,
+        actor=Actor(callback.from_user.id),
     )
     if deleted_count == 0:
         await callback.answer("У вас нет фото для удаления", show_alert=True)
@@ -388,18 +392,16 @@ async def save_review(message: Message, state: FSMContext, db: AsyncDatabase):
     callback_data = PlaceSocialService.normalize_back_callback_data(info.get("callback_data"))
     search = info.get("search")
     user_name = message.from_user.username or message.from_user.full_name
-    review_text = (message.text or "").strip()
-
-    if not review_text:
+    try:
+        added = await PlacesService(db.places).add_review(
+            place_id=int(place_id),
+            actor=Actor(message.from_user.id),
+            text=message.text or "",
+            author_name=user_name,
+        )
+    except EmptyReview:
         await message.answer("Отзыв не может быть пустым. Отправьте текст отзыва.")
         return
-
-    added = await db.places.add_place_review(
-        place_id=int(place_id),
-        user_id=message.from_user.id,
-        user_name=user_name,
-        text=review_text,
-    )
     await state.set_state(PlacesState.industrial_and_abandoned_places)
     if not added:
         await message.answer("Не удалось сохранить отзыв.")
@@ -448,11 +450,11 @@ async def save_photo(message: Message, state: FSMContext, db: AsyncDatabase):
     user_name = message.from_user.username or message.from_user.full_name
 
     file_id = message.photo[-1].file_id
-    added = await db.places.add_place_photo(
+    added = await PlacesService(db.places).add_photo(
         place_id=int(place_id),
-        user_id=message.from_user.id,
-        user_name=user_name,
-        file_id=file_id,
+        actor=Actor(message.from_user.id),
+        author_name=user_name,
+        media=MediaReference("telegram", file_id),
         caption=message.caption,
     )
     await state.set_state(PlacesState.industrial_and_abandoned_places)

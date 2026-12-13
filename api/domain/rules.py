@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from urbex_shared.domain import is_public_place
+
 
 class DomainError(Exception):
     def __init__(self, message: str, status: int = 400):
@@ -24,5 +26,5 @@ def moderation_decision(status: str, reason: str):
 
 
 def can_read(item: dict, actor: Actor | None):
-    return (item['status'] == 'published' and item.get('nonexistent_reports_count', 0) < 10) or (actor and (
+    return is_public_place(item['status'], item.get('nonexistent_reports_count', 0)) or (actor and (
         item.get('author_id') == actor.id or actor.role in {'moderator', 'admin'}))
