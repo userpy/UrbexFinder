@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from application.places_view import PlacesView
+from presentation.places_view import PlacesView
 from infrastructure.services.template_renderer import TemplateRenderer
 
 

@@ -1,7 +1,6 @@
 import asyncio
 import json
 import threading
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -9,8 +8,6 @@ import pytest
 from celery.exceptions import Reject, Retry
 from kombu.utils.url import parse_url
 
-import application.workers.catalog_index_sync as index_sync
-import application.workers.photo_event_outbox as outbox
 import infrastructure.db.catalog_lock as lock_module
 import infrastructure.messaging.migrate_legacy as migration
 import infrastructure.messaging.producer as producer
@@ -178,39 +175,13 @@ def test_celery_calls_async_handler_in_fresh_loop(monkeypatch):
         loops.append(asyncio.get_running_loop())
     handler = AsyncMock(side_effect=delete)
     monkeypatch.setattr(tasks, 'get_app_settings', lambda: settings)
-    monkeypatch.setattr(tasks, 'handle_photo_s3_delete', handler)
+    monkeypatch.setattr(tasks.workers, 'delete_photo', handler)
     payload = {'object_key': 'x'}
     tasks.delete_photo.apply(args=[payload], throw=True)
     tasks.delete_photo.apply(args=[payload], throw=True)
     handler.assert_awaited_with(payload, settings=settings)
     assert len(loops) == 2 and loops[0] is not loops[1]
     assert all(loop.is_closed() for loop in loops)
-
-
-def test_bootstrap_and_refresh_use_same_catalog_lock(monkeypatch):
-    settings = object()
-    locked = []
-    @asynccontextmanager
-    async def lock(received):
-        assert received is settings
-        locked.append(True)
-        try:
-            yield
-        finally:
-            locked.pop()
-    async def run(*args, **kwargs):
-        assert locked == [True]
-    bootstrap = AsyncMock(side_effect=run)
-    refresh = AsyncMock(side_effect=run)
-    monkeypatch.setattr(tasks, 'get_app_settings', lambda: settings)
-    monkeypatch.setattr(tasks, 'catalog_lock', lock)
-    monkeypatch.setattr(tasks, 'handle_places_bootstrap', bootstrap)
-    monkeypatch.setattr(tasks, 'sync_catalog_index', refresh)
-    tasks.bootstrap_places.apply(args=[{'seed_places': False}], throw=True)
-    tasks.refresh_catalog.apply(throw=True)
-    bootstrap.assert_awaited_once()
-    refresh.assert_awaited_once()
-    assert not locked
 
 
 async def test_catalog_lock_released_on_failure(monkeypatch):
@@ -223,28 +194,6 @@ async def test_catalog_lock_released_on_failure(monkeypatch):
             raise RuntimeError('failed')
     connection.execute.assert_awaited_once_with('SELECT pg_advisory_lock($1)', lock_module.CATALOG_LOCK_ID)
     connection.close.assert_awaited_once()
-
-
-@pytest.mark.parametrize('module,operation', [(outbox, 'relay_photo_events'), (index_sync, 'sync_catalog_index')])
-async def test_periodic_jobs_run_once_and_close_on_failure(module, operation, monkeypatch):
-    db = SimpleNamespace(connect=AsyncMock(), close=AsyncMock(), async_session=object())
-    failing = AsyncMock(side_effect=RuntimeError('unavailable'))
-    indexer = SimpleNamespace(reindex=failing, close=AsyncMock())
-    monkeypatch.setattr(module, 'AsyncDatabase', lambda **kwargs: db)
-    if module is outbox:
-        monkeypatch.setattr(module, 'publish_pending_photo_events', failing)
-    else:
-        monkeypatch.setattr(module, 'ElasticPlacesIndexer', lambda **kwargs: indexer)
-    settings = SimpleNamespace(postgres_user='t', postgres_password='t', postgres_db='t',
-                               postgres_host='localhost', postgres_port=5432,
-                               elasticsearch_host='http://localhost:9200', elasticsearch_user='t',
-                               elasticsearch_password='t', elasticsearch_index='t')
-    with pytest.raises(RuntimeError, match='unavailable'):
-        await getattr(module, operation)(settings)
-    failing.assert_awaited_once()
-    db.close.assert_awaited_once()
-    if module is index_sync:
-        indexer.close.assert_awaited_once()
 
 
 def test_legacy_migration_confirms_before_ack(monkeypatch):

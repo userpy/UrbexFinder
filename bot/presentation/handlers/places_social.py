@@ -4,8 +4,8 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from application.place_social_service import PlaceSocialService
-from application.places_view import (
+from presentation.place_social_service import PlaceSocialService
+from presentation.places_view import (
     MIN_RATINGS_TO_REPORT_NONEXISTENT,
     PlacesView,
 )

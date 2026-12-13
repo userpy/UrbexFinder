@@ -2,6 +2,19 @@
 
 Telegram bot service package.
 
+### Границы слоёв
+
+- `presentation/` — Telegram-обработчики, клавиатуры, FSM, представления мест и ресурсов.
+  Здесь находятся `place_social_service.py`, `places_view.py` и `send_resources_page.py`.
+- `application/` — прикладные фоновые операции и интерфейсы зависимостей в `ports.py`.
+  Этот слой не импортирует Telegram, Celery, SQLAlchemy или инфраструктурные реализации.
+- `infrastructure/` — БД, S3, поисковый индекс, чтение файлов каталога и обмен сообщениями.
+- `bootstrap/` — создание зависимостей, их передача операциям и закрытие ресурсов.
+  `workers.py` собирает фоновые сценарии; `import_places_csv.py` запускает ручной импорт.
+
+Направление зависимостей `application` и `domain` проверяется в
+`tests/unit/test_architecture.py`. Точка запуска Telegram-бота остаётся в `main.py`.
+
 ### Структура фоновых задач
 
 ```text
@@ -18,12 +31,26 @@ infrastructure/messaging/
 
 infrastructure/db/
 └── catalog_lock.py          # PostgreSQL-блокировка bootstrap и переиндексации
+
+infrastructure/repository/
+└── photo_event_outbox.py    # SQL и транзакционные блокировки событий
+
+infrastructure/services/
+└── catalog_import.py        # Чтение KML/CSV, дедупликация и обновление адресов
+
+bootstrap/
+├── dependencies.py         # Создание и закрытие подключений БД и поиска
+└── workers.py              # Сборка зависимостей для каждой фоновой операции
 ```
 
 Новые прикладные операции добавляются в `application/workers`, а их Celery-обёртки —
 в `infrastructure/messaging/tasks.py`. Модуль обёрток загружается через `include`
 в конфигурации Celery. Имена задач для очереди задаются в `celery_app.py`
 и не зависят от Python-путей модулей.
+Celery-обёртки вызывают `bootstrap/workers.py`, который передаёт операциям готовые
+адаптеры. Прикладной слой определяет порядок действий, а инфраструктура реализует
+SQL и внешние вызовы. Outbox сохраняет блокировку записи до завершения публикации
+и удаления события в одной транзакции.
 
 ### Удаление фото из S3 через воркер
 

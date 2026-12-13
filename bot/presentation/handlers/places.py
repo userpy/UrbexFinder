@@ -10,7 +10,7 @@ from aiogram.enums import ParseMode
 
 from presentation.handlers.keyboards.simple_row import keyboard_adapter_geo
 from presentation.handlers.keyboards.help import get_help_btn
-from application.places_view import PlacesView
+from presentation.places_view import PlacesView
 from infrastructure.db.PgDb import AsyncDatabase
 from infrastructure.db.EasticSearch import ElasticPlacesIndexer
 from presentation.handlers.enums.places import Places as PlacesText  # Enum с текстами кнопок

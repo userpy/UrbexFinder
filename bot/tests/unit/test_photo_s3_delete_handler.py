@@ -7,27 +7,24 @@ import application.workers.photo_s3_delete as handler
 import infrastructure.storage.s3 as storage
 
 
-async def test_deletes_photo(monkeypatch):
+async def test_deletes_photo():
     delete = AsyncMock()
-    monkeypatch.setattr(handler, 'S3Storage', lambda settings: SimpleNamespace(delete_object=delete))
-    await handler.handle_photo_s3_delete({'object_key': 'photos/test.jpg'}, settings=object())
+    await handler.handle_photo_s3_delete({'object_key': 'photos/test.jpg'}, storage=SimpleNamespace(delete_object=delete))
     delete.assert_awaited_once_with('photos/test.jpg')
 
 
 @pytest.mark.parametrize('payload', [{}, {'object_key': None}, {'object_key': 42}, {'object_key': ''}, {'object_key': '  '}])
-async def test_rejects_invalid_key(payload, monkeypatch):
-    factory = MagicMock()
-    monkeypatch.setattr(handler, 'S3Storage', factory)
+async def test_rejects_invalid_key(payload):
+    delete = AsyncMock()
     with pytest.raises(ValueError, match='object_key'):
-        await handler.handle_photo_s3_delete(payload, settings=object())
-    factory.assert_not_called()
+        await handler.handle_photo_s3_delete(payload, storage=SimpleNamespace(delete_object=delete))
+    delete.assert_not_awaited()
 
 
-async def test_s3_failure_reaches_consumer(monkeypatch):
+async def test_s3_failure_reaches_consumer():
     delete = AsyncMock(side_effect=RuntimeError('S3 unavailable'))
-    monkeypatch.setattr(handler, 'S3Storage', lambda settings: SimpleNamespace(delete_object=delete))
     with pytest.raises(RuntimeError, match='S3 unavailable'):
-        await handler.handle_photo_s3_delete({'object_key': 'photos/test.jpg'}, settings=object())
+        await handler.handle_photo_s3_delete({'object_key': 'photos/test.jpg'}, storage=SimpleNamespace(delete_object=delete))
 
 
 async def test_storage_deletes_from_configured_bucket_and_closes_client(monkeypatch):

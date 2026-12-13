@@ -6,7 +6,7 @@ from aiogram.types import BufferedInputFile
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import EditMessageMedia
 
-import application.places_view as view
+import presentation.places_view as view
 import infrastructure.storage.s3 as storage
 
 

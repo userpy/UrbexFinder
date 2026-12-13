@@ -5,7 +5,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from application.places_view import PlacesView
+from presentation.places_view import PlacesView
 from infrastructure.db.PgDb import AsyncDatabase
 
 

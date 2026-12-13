@@ -145,7 +145,8 @@ docker compose -f docker-compose.prod.yml up -d --build
 - `shared/` - общий Python-пакет каталога для API и бота.
 - `bot/domain/` - доменные вспомогательные функции.
 - `bot/infrastructure/models/` - модели SQLAlchemy ORM.
-- `bot/application/` - прикладные сервисы и сценарии запуска.
+- `bot/application/` - прикладные фоновые операции и интерфейсы их зависимостей.
+- `bot/bootstrap/` - сборка зависимостей фоновых операций и CLI импорта CSV.
 - `bot/presentation/` - адаптеры фреймворка: handlers, middleware, filters.
 - `bot/infrastructure/` - интеграции: БД, логирование, внешние сервисы.
 - `bot/main.py` - точка входа.
@@ -724,11 +725,11 @@ CSV должен быть в UTF-8 (BOM допустим), с разделите
 
 ```bash
 # Проверка без добавления мест
-docker compose exec worker python -m application.startup.import_places_csv --dry-run
+docker compose exec worker python -m bootstrap.import_places_csv --dry-run
 # Импорт настроенного файла
-docker compose exec worker python -m application.startup.import_places_csv
+docker compose exec worker python -m bootstrap.import_places_csv
 # Другой файл внутри контейнера
-docker compose exec worker python -m application.startup.import_places_csv --path geo_data/another.csv
+docker compose exec worker python -m bootstrap.import_places_csv --path geo_data/another.csv
 ```
 
 Совпадения координат с точностью 6 знаков пропускаются, включая дубликаты внутри CSV. Существующие карточки не перезаписываются. ID из файла, оценки, жалобы и состояния публикации не импортируются; новые ID создаёт база. Новые записи из CSV сразу получают статус `published` и доступны в поиске сайта и бота после обновления индексов. Ошибка в любой строке отменяет весь импорт; сначала исправьте указанную строку и повторите. В CSV-режиме нет автоматических запросов внешнего геокодера.

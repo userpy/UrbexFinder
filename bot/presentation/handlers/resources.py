@@ -9,7 +9,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.filters.callback_data import CallbackData
 
 from infrastructure.db.PgDb import AsyncDatabase
-from application.send_resources_page import ResourcePageHandler
+from presentation.send_resources_page import ResourcePageHandler
 from presentation.handlers.keyboards.resources import get_resource_type_keyboard
 from presentation.handlers.keyboards.help import get_help_btn
 from presentation.handlers.keyboards.simple_row import make_row_keyboard
