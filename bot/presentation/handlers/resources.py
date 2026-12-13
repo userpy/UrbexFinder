@@ -10,10 +10,10 @@ from aiogram.filters.callback_data import CallbackData
 
 from infrastructure.db.PgDb import AsyncDatabase
 from application.send_resources_page import ResourcePageHandler
-from interface.handlers.keyboards.resources import get_resource_type_keyboard
-from interface.handlers.keyboards.help import get_help_btn
-from interface.handlers.keyboards.simple_row import make_row_keyboard
-from interface.handlers.enums.resources import Resources
+from presentation.handlers.keyboards.resources import get_resource_type_keyboard
+from presentation.handlers.keyboards.help import get_help_btn
+from presentation.handlers.keyboards.simple_row import make_row_keyboard
+from presentation.handlers.enums.resources import Resources
 from infrastructure.core.logger_config import setup_logger
 
 logger = setup_logger()

@@ -11,7 +11,7 @@ from application.places_view import (
 )
 from infrastructure.core.error_handler import catch_handler_errors
 from infrastructure.db.PgDb import AsyncDatabase
-from interface.handlers.places import PAGE_SIZE, PlacesState
+from presentation.handlers.places import PAGE_SIZE, PlacesState
 
 router = Router()
 

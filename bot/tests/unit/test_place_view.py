@@ -6,7 +6,7 @@ from application.places_view import PlacesView
 from infrastructure.services.template_renderer import TemplateRenderer
 
 
-TEMPLATE_DIR = Path(__file__).parents[2] / "interface" / "handlers" / "templates"
+TEMPLATE_DIR = Path(__file__).parents[2] / "presentation" / "handlers" / "templates"
 
 
 def _render_place(nonexistent_reports_count: int) -> str:

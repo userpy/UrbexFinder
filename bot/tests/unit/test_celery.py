@@ -10,12 +10,12 @@ from celery.exceptions import Reject, Retry
 from kombu.utils.url import parse_url
 
 import application.workers.catalog_index_sync as index_sync
-import application.workers.catalog_lock as lock_module
 import application.workers.photo_event_outbox as outbox
-import application.workers.tasks as tasks
+import infrastructure.db.catalog_lock as lock_module
 import infrastructure.messaging.migrate_legacy as migration
 import infrastructure.messaging.producer as producer
 import infrastructure.messaging.task as task_module
+import infrastructure.messaging.tasks as tasks
 from infrastructure.core.settings import MessagingSettings
 from infrastructure.messaging.celery_app import (
     BOOTSTRAP_TASK, CATALOG_SYNC_TASK, DEAD_LETTER_EXCHANGE,

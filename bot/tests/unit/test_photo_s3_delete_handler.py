@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-import application.workers.handlers.handle_photo_s3_delete as handler
+import application.workers.photo_s3_delete as handler
 import infrastructure.storage.s3 as storage
 
 

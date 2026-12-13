@@ -2,7 +2,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
 
 from infrastructure.db.PgDb import AsyncDatabase
-from interface.handlers.keyboards.resources import get_resources_pagination_keyboard
+from presentation.handlers.keyboards.resources import get_resources_pagination_keyboard
 
 # сколько ресурсов на одной странице
 

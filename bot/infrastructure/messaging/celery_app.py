@@ -49,7 +49,7 @@ def create_celery_app(settings: MessagingSettings) -> Celery:
         f"{quote(settings.rabbitmq_password, safe='')}@{host}:"
         f"{settings.rabbitmq_port}/{quote(settings.rabbitmq_vhost, safe='')}"
     )
-    app = Celery("urbexfinder", broker=broker, include=["application.workers.tasks"])
+    app = Celery("urbexfinder", broker=broker, include=["infrastructure.messaging.tasks"])
     app.conf.update(
         task_queues=task_queues(),
         task_default_queue=TASK_QUEUE,

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from interface.handlers.places_social import report_place_missing
+from presentation.handlers.places_social import report_place_missing
 
 
 async def test_nonexistent_report_requires_ten_user_ratings():

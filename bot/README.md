@@ -2,6 +2,29 @@
 
 Telegram bot service package.
 
+### Структура фоновых задач
+
+```text
+application/workers/          # Асинхронные прикладные операции
+├── places_bootstrap.py      # Начальное заполнение и индексация мест
+├── catalog_index_sync.py    # Обновление поискового индекса
+├── photo_s3_delete.py       # Удаление фотографии из S3
+└── photo_event_outbox.py    # Публикация накопленных событий удаления
+
+infrastructure/messaging/
+├── celery_app.py            # Конфигурация Celery, маршруты и расписание
+├── tasks.py                 # Регистрация задач и вызов прикладных операций
+└── task.py                  # ReliableTask: retry и DLQ
+
+infrastructure/db/
+└── catalog_lock.py          # PostgreSQL-блокировка bootstrap и переиндексации
+```
+
+Новые прикладные операции добавляются в `application/workers`, а их Celery-обёртки —
+в `infrastructure/messaging/tasks.py`. Модуль обёрток загружается через `include`
+в конфигурации Celery. Имена задач для очереди задаются в `celery_app.py`
+и не зависят от Python-путей модулей.
+
 ### Удаление фото из S3 через воркер
 
 Celery-задача `places.photo.s3.delete` в очереди `urbexfinder.tasks` принимает аргумент:

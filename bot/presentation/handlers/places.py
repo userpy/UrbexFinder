@@ -8,12 +8,12 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.enums import ParseMode
 
-from interface.handlers.keyboards.simple_row import keyboard_adapter_geo
-from interface.handlers.keyboards.help import get_help_btn
+from presentation.handlers.keyboards.simple_row import keyboard_adapter_geo
+from presentation.handlers.keyboards.help import get_help_btn
 from application.places_view import PlacesView
 from infrastructure.db.PgDb import AsyncDatabase
 from infrastructure.db.EasticSearch import ElasticPlacesIndexer
-from interface.handlers.enums.places import Places as PlacesText  # Enum с текстами кнопок
+from presentation.handlers.enums.places import Places as PlacesText  # Enum с текстами кнопок
 from infrastructure.core.logger_config import setup_logger
 from infrastructure.core.error_handler import catch_handler_errors
 

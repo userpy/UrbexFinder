@@ -6,12 +6,12 @@ from celery.signals import worker_process_init
 from loguru import logger
 
 from application.workers.catalog_index_sync import sync_catalog_index
-from application.workers.catalog_lock import catalog_lock
-from application.workers.handlers.handle_photo_s3_delete import handle_photo_s3_delete
-from application.workers.handlers.handle_places_bootstrap import handle_places_bootstrap
+from application.workers.photo_s3_delete import handle_photo_s3_delete
+from application.workers.places_bootstrap import handle_places_bootstrap
 from application.workers.photo_event_outbox import relay_photo_events
 from infrastructure.core.logger_config import setup_logger
 from infrastructure.core.settings import get_app_settings
+from infrastructure.db.catalog_lock import catalog_lock
 from infrastructure.messaging.celery_app import (
     BOOTSTRAP_TASK, CATALOG_SYNC_TASK, PHOTO_DELETE_TASK, PHOTO_OUTBOX_TASK,
     TEST_TASK, app,

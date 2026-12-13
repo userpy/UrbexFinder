@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import application.workers.handlers.handle_places_bootstrap as bootstrap_module
+import application.workers.places_bootstrap as bootstrap_module
 import pytest
 
 

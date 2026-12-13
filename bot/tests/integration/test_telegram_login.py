@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import text
-from interface.handlers.telegram_login import website_login, confirm_website_login
+from presentation.handlers.telegram_login import website_login, confirm_website_login
 
 
 @pytest.mark.asyncio

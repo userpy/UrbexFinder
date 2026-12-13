@@ -3,7 +3,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.filters import Command
 from aiogram.types import Message
 from aiogram.enums import ParseMode
-from interface.handlers.keyboards.help import get_help_btn
+from presentation.handlers.keyboards.help import get_help_btn
 from infrastructure.services.template_renderer import TemplateRenderer
 from infrastructure.db.PgDb import AsyncDatabase
 from infrastructure.core.logger_config import setup_logger

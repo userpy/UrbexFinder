@@ -3,11 +3,11 @@ from aiogram.filters import Command
 from aiogram import F
 from aiogram.types import Message
 from aiogram.enums import ParseMode
-from interface.handlers.keyboards.help import get_help_btn
+from presentation.handlers.keyboards.help import get_help_btn
 from infrastructure.services.template_renderer import TemplateRenderer
 from aiogram.fsm.context import FSMContext
 from infrastructure.db.PgDb import AsyncDatabase
-from interface.handlers.enums.help import Help
+from presentation.handlers.enums.help import Help
 from infrastructure.core.logger_config import setup_logger
 
 router = Router()

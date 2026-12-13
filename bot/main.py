@@ -12,9 +12,9 @@ from infrastructure.db.PgDb import AsyncDatabase
 from infrastructure.messaging.celery_app import BOOTSTRAP_TASK
 from infrastructure.messaging.producer import publish_command
 from infrastructure.telegram.webhook import delete_webhook_with_retry
-from interface.handlers import telegram_login, help, places, places_social, resources, start
-from interface.middleware.db_middleware import DBMiddleware
-from interface.middleware.elastic_middleware import ElasticMiddleware
+from presentation.handlers import telegram_login, help, places, places_social, resources, start
+from presentation.middleware.db_middleware import DBMiddleware
+from presentation.middleware.elastic_middleware import ElasticMiddleware
 
 logger = setup_logger()
 

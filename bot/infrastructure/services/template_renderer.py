@@ -11,7 +11,7 @@ class TemplateRenderer:
         if template_dir is None:
             main_dir = os.path.dirname(sys.modules["__main__"].__file__)
             template_dir = os.path.join(
-                main_dir, "interface", "handlers", "templates"
+                main_dir, "presentation", "handlers", "templates"
             )
 
         self.env = Environment(

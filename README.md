@@ -146,7 +146,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 - `bot/domain/` - доменные вспомогательные функции.
 - `bot/infrastructure/models/` - модели SQLAlchemy ORM.
 - `bot/application/` - прикладные сервисы и сценарии запуска.
-- `bot/interface/` - адаптеры фреймворка: handlers, middleware, filters.
+- `bot/presentation/` - адаптеры фреймворка: handlers, middleware, filters.
 - `bot/infrastructure/` - интеграции: БД, логирование, внешние сервисы.
 - `bot/main.py` - точка входа.
 - `bot/geo_data/` - KMZ/KML- и CSV-источники для наполнения мест.
