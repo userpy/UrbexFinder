@@ -5,14 +5,14 @@ class Places(Enum):
     CANCEL_PLACES_VIEW = "↩️ Просмотр мест"
     DROP_SEARCH_MODE = "❌ Поиск"
     MESSAGE_ANSVER = "Заброшенные и покинутые места, Cписок мест:"
-    IS_LOCATION = "📍 Рядом со мной"
+    IS_LOCATION = "📍 Места рядом"
     LOCATION = {
-        "text": "📍 Рядом со мной",
+        "text": "📍 Места рядом",
         "request_location": True
     }
     DROP_LOCATION = "❌ Геопозиция"
     BUTTONS_MAP = dict(
-        items=(CANCEL_PLACES_VIEW, LOCATION, DROP_LOCATION, DROP_SEARCH_MODE),
+        items=(LOCATION, DROP_LOCATION, CANCEL_PLACES_VIEW, DROP_SEARCH_MODE),
                        is_state_location=IS_LOCATION,
                        not_state_location=DROP_LOCATION, drop_search_button=DROP_SEARCH_MODE)
     MESSAGE_LOCATION = \

@@ -27,7 +27,7 @@ def message_stub(text='/start'):
 async def test_main_menu_starts_with_location_request():
     db = SimpleNamespace(users=SimpleNamespace(get_user_role=AsyncMock(return_value=None)))
     kb = await get_help_btn(message_stub(), db)
-    assert kb.keyboard[0][0].text == '📍 Рядом со мной'
+    assert kb.keyboard[0][0].text == '📍 Места рядом'
     assert kb.keyboard[0][0].request_location is True
     assert any(b.text == '🏭 Покинутые места' for row in kb.keyboard for b in row)
 
