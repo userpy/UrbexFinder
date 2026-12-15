@@ -51,8 +51,11 @@ services:
       minio:
         condition: service_healthy
     image: ${URBEX_API_IMAGE}
+    environment:
+      PYTHONPATH: /shared
     volumes:
     - ./api:/app:ro
+    - ./shared:/shared:ro
   searxng:
     image: searxng/searxng:latest
     volumes:
@@ -131,8 +134,11 @@ services:
       timeout: 3s
       retries: 20
     image: ${URBEX_API_IMAGE}
+    environment:
+      PYTHONPATH: /shared
     volumes:
     - ./api:/app:ro
+    - ./shared:/shared:ro
   web:
     build:
       context: ./frontend
@@ -167,6 +173,7 @@ services:
     - ./.env
     volumes:
     - ./bot:/app
+    - ./shared:/shared:ro
     - ./data/bot_logs:/app/logs
     depends_on:
       db:
@@ -182,6 +189,8 @@ services:
       elasticsearch:
         condition: service_healthy
     image: ${BOT_IMAGE}
+    environment:
+      PYTHONPATH: /shared
     command:
     - python
     - main.py
@@ -194,6 +203,7 @@ services:
     - ./.env
     volumes:
     - ./bot:/app
+    - ./shared:/shared:ro
     - ./data/bot_logs:/app/logs
     depends_on:
       db:
@@ -209,6 +219,8 @@ services:
       elasticsearch:
         condition: service_healthy
     image: ${BOT_IMAGE}
+    environment:
+      PYTHONPATH: /shared
     command:
     - celery
     - -A
@@ -227,6 +239,7 @@ services:
     - ./.env
     volumes:
     - ./bot:/app
+    - ./shared:/shared:ro
     - ./data/bot_logs:/app/logs
     depends_on:
       db:
@@ -242,6 +255,8 @@ services:
       elasticsearch:
         condition: service_healthy
     image: ${BOT_IMAGE}
+    environment:
+      PYTHONPATH: /shared
     command:
     - celery
     - -A
@@ -263,8 +278,11 @@ services:
       db:
         condition: service_healthy
     image: ${URBEX_API_IMAGE}
+    environment:
+      PYTHONPATH: /shared
     volumes:
     - ./api:/app:ro
+    - ./shared:/shared:ro
   celery-topology:
     build:
       context: .
@@ -278,11 +296,14 @@ services:
     - ./.env
     volumes:
     - ./bot:/app
+    - ./shared:/shared:ro
     - ./data/bot_logs:/app/logs
     depends_on:
       rabbitmq:
         condition: service_healthy
     image: ${BOT_IMAGE}
+    environment:
+      PYTHONPATH: /shared
   db:
     image: postgis/postgis:15-3.5
     environment:
