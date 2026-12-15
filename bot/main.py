@@ -53,10 +53,10 @@ async def main() -> None:
         dp.update.middleware(ElasticMiddleware(elastic))
         dp.include_routers(
             telegram_login.router,
+            start.router,
             places.router,
             places_social.router,
             help.router,
-            start.router,
             resources.router,
         )
 

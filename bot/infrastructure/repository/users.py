@@ -1,6 +1,7 @@
 from typing import Optional
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from infrastructure.models import Role, User
@@ -44,12 +45,10 @@ class UsersRepository:
 
     async def add_user(self, name: str, user_id: int, role_id: int = 1) -> None:
         async with self.async_session() as session:
-            res = await session.execute(
-                select(User).where(User.user_id == user_id)
+            await session.execute(
+                insert(User).values(name=name, user_id=user_id, role_id=role_id)
+                .on_conflict_do_nothing(index_elements=[User.user_id])
             )
-            if res.scalars().first():
-                return
-            session.add(User(name=name, user_id=user_id, role_id=role_id))
             await session.commit()
 
     async def get_user(self, user_id: int) -> Optional[dict]:

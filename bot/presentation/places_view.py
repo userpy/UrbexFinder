@@ -1,4 +1,5 @@
 import html
+from urllib.parse import urlencode
 
 from urbex_shared.domain import MIN_RATINGS_TO_REPORT_NONEXISTENT
 
@@ -11,6 +12,8 @@ from infrastructure.core.settings import get_app_settings
 from infrastructure.storage.s3 import S3Storage
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.utils.keyboard import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.utils.deep_linking import create_start_link
+from presentation.events import log_event
 
 from infrastructure.db.EasticSearch import ElasticPlacesIndexer
 from infrastructure.db.PgDb import AsyncDatabase
@@ -89,6 +92,7 @@ class PlacesView:
         photos_count: int,
         user_reported_nonexistent: bool,
         user_ratings_count: int,
+        share_url: str | None = None,
     ) -> InlineKeyboardMarkup:
         review_row = []
         if reviews_count > 0:
@@ -130,6 +134,7 @@ class PlacesView:
                 ],
                 *([review_row] if review_row else []),
                 photo_row,
+                *([[InlineKeyboardButton(text="Поделиться", url=share_url)]] if share_url else []),
                 nonexistent_report_row,
                 [InlineKeyboardButton(text="Обратно", callback_data=callback_data)],
             ]
@@ -142,6 +147,7 @@ class PlacesView:
         callback_data: str,
         search: str | None,
         user_id: int | None,
+        bot: Bot | None = None,
     ) -> tuple[str, InlineKeyboardMarkup]:
         place = await db.places.get_place_by_id(place_id=place_id)
         if not place:
@@ -192,6 +198,9 @@ class PlacesView:
             photos_count=photos_count,
             user_reported_nonexistent=user_reported_nonexistent,
             user_ratings_count=user_ratings_count,
+            share_url=("https://t.me/share/url?" + urlencode({
+                "url": await create_start_link(bot, f"place_{place_id}"), "text": place_name,
+            })) if bot else None,
         )
         return html_place_description, keyboard
 
@@ -270,12 +279,15 @@ class PlacesView:
             callback_data=callback_data,
             search=search,
             user_id=user_id,
+            bot=message.bot,
         )
         await message.answer(
             parse_mode=ParseMode.HTML,
             text=html_place_description,
             reply_markup=keyboard,
         )
+        log_event("place_open", user_id,
+                  "success" if len(keyboard.inline_keyboard) > 1 else "unavailable", int(place_id))
 
     @staticmethod
     async def edit_place_description(message, callback_data, place_id, db, search, user_id=None):
@@ -285,6 +297,7 @@ class PlacesView:
             callback_data=callback_data,
             search=search,
             user_id=user_id,
+            bot=message.bot,
         )
         if message.text is not None:
             await message.edit_text(
@@ -317,6 +330,7 @@ class PlacesView:
             callback_data=callback_data,
             search=search,
             user_id=user_id,
+            bot=bot,
         )
         await bot.edit_message_text(
             chat_id=chat_id,

@@ -5,13 +5,16 @@ from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from sqlalchemy import text
 from infrastructure.db.PgDb import AsyncDatabase
+from presentation.events import track_handler
 
 router=Router()
 
 
 @router.message(Command('start'), F.text.regexp(r'^/start(?:@\w+)? login_[A-Za-z0-9_-]+$'))
+@track_handler
 async def website_login(message: Message, db: AsyncDatabase):
     if message.chat.type != 'private':return
+    await db.users.add_user(name=message.from_user.full_name, user_id=message.from_user.id)
     token=message.text.split('login_',1)[1]
     async with db.engine.begin() as c:
         row=(await c.execute(text('''UPDATE web_telegram_logins SET telegram_id=:user,display_name=:name

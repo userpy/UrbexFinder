@@ -16,11 +16,14 @@ from infrastructure.core.error_handler import catch_handler_errors
 from infrastructure.db.PgDb import AsyncDatabase
 from presentation.handlers.places import PAGE_SIZE, PlacesState
 
+from presentation.events import log_event, track_handler
+
 router = Router()
 
 
 @router.callback_query(F.data.startswith("rate_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def rate_place(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase):
     _, place_id_raw, score_raw = callback.data.split("_")
     place_id = int(place_id_raw)
@@ -35,6 +38,8 @@ async def rate_place(callback: CallbackQuery, state: FSMContext, db: AsyncDataba
         )
     except InvalidRating:
         updated = False
+    log_event("rating_saved" if score else "rating_removed", callback.from_user.id,
+              "success" if updated else "rejected", place_id)
     if not updated:
         await callback.answer("Не удалось сохранить оценку", show_alert=True)
         return
@@ -67,6 +72,7 @@ async def rate_place(callback: CallbackQuery, state: FSMContext, db: AsyncDataba
     StateFilter(PlacesState.industrial_and_abandoned_places),
 )
 @catch_handler_errors()
+@track_handler
 async def cancel_place_missing_report(
     callback: CallbackQuery,
     state: FSMContext,
@@ -77,6 +83,9 @@ async def cancel_place_missing_report(
         place_id=place_id,
         actor=Actor(callback.from_user.id),
     )
+    log_event("missing_report", callback.from_user.id,
+              "unavailable" if result["not_found"] else
+              "success" if result.get("added") or result.get("deleted") else "unchanged", place_id)
     if result["not_found"]:
         await callback.answer("Место не найдено", show_alert=True)
         return
@@ -106,6 +115,7 @@ async def cancel_place_missing_report(
 
 @router.callback_query(F.data.startswith("place_missing_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def report_place_missing(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase):
     place_id = int(callback.data.split("_")[2])
     try:
@@ -113,6 +123,7 @@ async def report_place_missing(callback: CallbackQuery, state: FSMContext, db: A
             place_id=place_id, actor=Actor(callback.from_user.id),
         )
     except InsufficientRatings as error:
+        log_event("missing_report", callback.from_user.id, "rejected", place_id)
         await callback.answer(
             "Чтобы отметить место как несуществующее, сначала оцените "
             f"{error.required} мест. "
@@ -121,6 +132,9 @@ async def report_place_missing(callback: CallbackQuery, state: FSMContext, db: A
         )
         return
 
+    log_event("missing_report", callback.from_user.id,
+              "unavailable" if result["not_found"] else
+              "success" if result.get("added") or result.get("deleted") else "unchanged", place_id)
     if result["not_found"]:
         await callback.answer("Место не найдено", show_alert=True)
         return
@@ -166,6 +180,7 @@ async def report_place_missing(callback: CallbackQuery, state: FSMContext, db: A
 
 @router.callback_query(F.data.startswith("review_show_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def show_place_reviews(callback: CallbackQuery, db: AsyncDatabase):
     _, _, place_id_raw, offset_raw = callback.data.split("_")
     place_id = int(place_id_raw)
@@ -184,6 +199,7 @@ async def show_place_reviews(callback: CallbackQuery, db: AsyncDatabase):
 
 @router.callback_query(F.data.startswith("review_del_all_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def delete_all_my_reviews(callback: CallbackQuery, db: AsyncDatabase):
     _, _, _, place_id_raw, offset_raw = callback.data.split("_")
     place_id = int(place_id_raw)
@@ -192,6 +208,8 @@ async def delete_all_my_reviews(callback: CallbackQuery, db: AsyncDatabase):
         place_id=place_id,
         actor=Actor(callback.from_user.id),
     )
+    log_event("own_contributions_deleted", callback.from_user.id,
+              "success" if deleted_count else "unchanged", place_id)
     if deleted_count == 0:
         await callback.answer("У вас нет отзывов для удаления", show_alert=True)
         return
@@ -210,6 +228,7 @@ async def delete_all_my_reviews(callback: CallbackQuery, db: AsyncDatabase):
 
 @router.callback_query(F.data.startswith("review_del_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def delete_my_review(callback: CallbackQuery, db: AsyncDatabase):
     _, _, place_id_raw, review_id_raw, offset_raw = callback.data.split("_")
     place_id = int(place_id_raw)
@@ -217,6 +236,7 @@ async def delete_my_review(callback: CallbackQuery, db: AsyncDatabase):
     offset = max(0, int(offset_raw))
 
     deleted = await PlacesService(db.places).delete_review(review_id, Actor(callback.from_user.id))
+    log_event("review_deleted", callback.from_user.id, "success" if deleted else "rejected", place_id)
     if not deleted:
         await callback.answer("Можно удалить только свой отзыв", show_alert=True)
         return
@@ -237,6 +257,7 @@ async def delete_my_review(callback: CallbackQuery, db: AsyncDatabase):
 
 @router.callback_query(F.data.startswith("review_back_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def reviews_back_to_place(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase):
     place_id = int(callback.data.split("_")[2])
     info = await state.get_data()
@@ -255,6 +276,7 @@ async def reviews_back_to_place(callback: CallbackQuery, state: FSMContext, db: 
 
 @router.callback_query(F.data.startswith("photo_open_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def open_place_media(callback: CallbackQuery, state: FSMContext):
     place_id = int(callback.data.split("_")[2])
 
@@ -271,6 +293,7 @@ async def open_place_media(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("photo_show_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def show_place_photos(callback: CallbackQuery, db: AsyncDatabase):
     _, _, place_id_raw, offset_raw = callback.data.split("_")
     place_id = int(place_id_raw)
@@ -281,6 +304,7 @@ async def show_place_photos(callback: CallbackQuery, db: AsyncDatabase):
         place_id=place_id,
         offset=offset,
     )
+    log_event("photos_viewed", callback.from_user.id, "success" if shown else "empty", place_id)
     if not shown:
         await callback.answer("Пока нет фото", show_alert=True)
         return
@@ -289,6 +313,7 @@ async def show_place_photos(callback: CallbackQuery, db: AsyncDatabase):
 
 @router.callback_query(F.data.startswith("photo_del_all_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def delete_all_my_photos(
     callback: CallbackQuery,
     state: FSMContext,
@@ -300,6 +325,8 @@ async def delete_all_my_photos(
         place_id=place_id,
         actor=Actor(callback.from_user.id),
     )
+    log_event("own_contributions_deleted", callback.from_user.id,
+              "success" if deleted_count else "unchanged", place_id)
     if deleted_count == 0:
         await callback.answer("У вас нет фото для удаления", show_alert=True)
         return
@@ -334,6 +361,7 @@ async def delete_all_my_photos(
 
 @router.callback_query(F.data.startswith("photo_back_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def photos_back_to_place(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase):
     place_id = int(callback.data.split("_")[2])
     info = await state.get_data()
@@ -369,6 +397,7 @@ async def photos_back_to_place(callback: CallbackQuery, state: FSMContext, db: A
     StateFilter(PlacesState.awaiting_social_input),
 )
 @catch_handler_errors()
+@track_handler
 async def cancel_social_action_callback(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase):
     await PlaceSocialService.finish_social_action(
         message=callback.message,
@@ -383,6 +412,7 @@ async def cancel_social_action_callback(callback: CallbackQuery, state: FSMConte
 
 @router.message(StateFilter(PlacesState.awaiting_social_input), F.text)
 @catch_handler_errors()
+@track_handler
 async def save_review(message: Message, state: FSMContext, db: AsyncDatabase):
     info = await state.get_data()
     place_id = info.get("social_place_id")
@@ -400,9 +430,11 @@ async def save_review(message: Message, state: FSMContext, db: AsyncDatabase):
             author_name=user_name,
         )
     except EmptyReview:
+        log_event("review_saved", message.from_user.id, "rejected", place_id)
         await message.answer("Отзыв не может быть пустым. Отправьте текст отзыва.")
         return
     await state.set_state(PlacesState.industrial_and_abandoned_places)
+    log_event("review_saved", message.from_user.id, "success" if added else "rejected", place_id)
     if not added:
         await message.answer("Не удалось сохранить отзыв.")
         return
@@ -439,6 +471,7 @@ async def save_review(message: Message, state: FSMContext, db: AsyncDatabase):
 
 @router.message(StateFilter(PlacesState.awaiting_social_input), F.photo)
 @catch_handler_errors()
+@track_handler
 async def save_photo(message: Message, state: FSMContext, db: AsyncDatabase):
     info = await state.get_data()
     place_id = info.get("social_place_id")
@@ -458,6 +491,7 @@ async def save_photo(message: Message, state: FSMContext, db: AsyncDatabase):
         caption=message.caption,
     )
     await state.set_state(PlacesState.industrial_and_abandoned_places)
+    log_event("photo_saved", message.from_user.id, "success" if added else "rejected", place_id)
     if not added:
         await message.answer("Не удалось сохранить фото.")
         return
@@ -496,6 +530,7 @@ async def save_photo(message: Message, state: FSMContext, db: AsyncDatabase):
 
 @router.message(StateFilter(PlacesState.awaiting_social_input))
 @catch_handler_errors()
+@track_handler
 async def social_input_expected(message: Message, state: FSMContext, db: AsyncDatabase):
     await PlaceSocialService.finish_social_action(
         message=message,

@@ -275,7 +275,7 @@ async def test_deduplication_preserves_records_with_user_data(database):
 
 
 @pytest.mark.parametrize("nearby", [False, True])
-async def test_geocaching_last_across_pages_and_search(database: AsyncDatabase, nearby):
+async def test_distance_first_nearby_and_category_fallback_without_location(database: AsyncDatabase, nearby):
     repo = database.places
     ids = []
     for index, category in enumerate(['Разное', 'Усадьбы', ' GeoCaching ', 'Геокэшинг']):
@@ -284,7 +284,7 @@ async def test_geocaching_last_across_pages_and_search(database: AsyncDatabase, 
         async with database.engine.begin() as connection:
             await connection.execute(text('UPDATE places SET category=:category WHERE id=:id'), {'category':category,'id':place_id})
     location = {'latitude':56.1, 'longitude':37.6} if nearby else None
-    expected = [ids[1], ids[0], ids[3], ids[2]]
+    expected = list(reversed(ids)) if nearby else [ids[1], ids[0], ids[3], ids[2]]
     plain, searched = [], []
     for offset in range(4):
         plain += [p['id'] for p in await repo.get_places(limit=1, offset=offset, location=location)]
@@ -328,3 +328,35 @@ async def test_csv_import_rolls_back_on_invalid_record(database,tmp_path):
         await database.places.import_places_csv(path)
     async with database.engine.connect() as c:
         assert (await c.execute(text('SELECT count(*) FROM places'))).scalar()==0
+
+
+async def test_catalog_orders_by_weighted_rating_across_categories(database):
+    ids = [await _create_place(database, name=f"Rated {i}", latitude=55 + i * .1) for i in range(3)]
+    async with database.engine.begin() as c:
+        await c.execute(text("UPDATE places SET rating_score=4, rating_count=10, category='geocaching' WHERE id=:id"), {'id': ids[0]})
+        await c.execute(text("UPDATE places SET rating_score=3, rating_count=100 WHERE id=:id"), {'id': ids[1]})
+    result = []
+    for offset in range(3):
+        result += [p['id'] for p in await database.places.get_places(limit=1, offset=offset)]
+    assert result == ids
+
+
+async def test_start_registration_is_concurrent_safe_and_preserves_role(database):
+    import asyncio
+    await asyncio.gather(*(database.users.add_user('Test', 12345678901) for _ in range(3)))
+    async with database.engine.begin() as c:
+        assert await c.scalar(text('SELECT count(*) FROM users WHERE user_id=12345678901')) == 1
+        await c.execute(text("INSERT INTO roles(id, name) VALUES (3, 'admin') ON CONFLICT DO NOTHING"))
+        await c.execute(text('UPDATE users SET role_id=3 WHERE user_id=12345678901'))
+    await database.users.add_user('New name', 12345678901)
+    assert (await database.users.get_user(12345678901))['role'] == 'admin'
+
+
+async def test_nearby_accepts_coincident_coordinates(database):
+    place_id = await _create_place(database)
+    location = {'latitude': 55.751244, 'longitude': 37.618423}
+    nearby = await database.places.get_places(location=location)
+    assert nearby[0]['id'] == place_id
+    assert nearby[0]['distance_km'] < 0.001
+    searched = await database.places.get_places_by_ids([place_id], location=location)
+    assert searched['items'][0]['distance_km'] < 0.001

@@ -1,5 +1,4 @@
-import os
-import sys
+from pathlib import Path
 from decimal import Decimal, ROUND_DOWN
 
 from jinja2 import Environment, FileSystemLoader
@@ -9,10 +8,7 @@ from typing import Optional
 class TemplateRenderer:
     def __init__(self, template_dir: Optional[str] = None):
         if template_dir is None:
-            main_dir = os.path.dirname(sys.modules["__main__"].__file__)
-            template_dir = os.path.join(
-                main_dir, "presentation", "handlers", "templates"
-            )
+            template_dir = str(Path(__file__).resolve().parents[2] / "presentation" / "handlers" / "templates")
 
         self.env = Environment(
             loader=FileSystemLoader(template_dir),

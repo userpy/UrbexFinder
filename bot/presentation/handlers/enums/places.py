@@ -5,9 +5,9 @@ class Places(Enum):
     CANCEL_PLACES_VIEW = "↩️ Просмотр мест"
     DROP_SEARCH_MODE = "❌ Поиск"
     MESSAGE_ANSVER = "Заброшенные и покинутые места, Cписок мест:"
-    IS_LOCATION = "📍 Геопозиция"
+    IS_LOCATION = "📍 Рядом со мной"
     LOCATION = {
-        "text": "📍 Геопозиция",
+        "text": "📍 Рядом со мной",
         "request_location": True
     }
     DROP_LOCATION = "❌ Геопозиция"

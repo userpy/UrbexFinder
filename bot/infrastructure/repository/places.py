@@ -725,19 +725,21 @@ class PlacesRepository:
             if location is not None:
                 lat = location["latitude"]
                 lon = location["longitude"]
-                dist = 6371 * func.acos(
+                cosine = (
                     func.cos(func.radians(lat))
                     * func.cos(func.radians(PlaceModel.latitude))
                     * func.cos(func.radians(PlaceModel.longitude) - func.radians(lon))
                     + func.sin(func.radians(lat))
                     * func.sin(func.radians(PlaceModel.latitude))
                 )
+                # Rounding at coincident coordinates must not push acos outside [-1, 1].
+                dist = 6371 * func.acos(func.least(1.0, func.greatest(-1.0, cosine)))
                 stmt = (
                     select(PlaceModel, dist.label("distance_km"))
                     .where(PlaceModel.latitude.isnot(None))
                     .where(PlaceModel.longitude.isnot(None))
                     .where(self._visible_places_filter())
-                    .order_by(self._category_priority(), dist.asc(), PlaceModel.id.asc())
+                    .order_by(dist.asc(), self._category_priority(), PlaceModel.id.asc())
                 )
                 if limit is not None:
                     stmt = stmt.limit(limit).offset(offset)
@@ -748,6 +750,8 @@ class PlacesRepository:
                 return rows
 
             stmt = select(PlaceModel).where(self._visible_places_filter()).order_by(
+                func.coalesce(PlaceModel.rating_score, 0).desc(),
+                func.coalesce(PlaceModel.rating_count, 0).desc(),
                 self._category_priority(), PlaceModel.id.desc(),
             )
             if limit is not None:
@@ -804,20 +808,22 @@ class PlacesRepository:
                 )
                 lat = location["latitude"]
                 lon = location["longitude"]
-                dist = 6371 * func.acos(
+                cosine = (
                     func.cos(func.radians(lat))
                     * func.cos(func.radians(PlaceModel.latitude))
                     * func.cos(func.radians(PlaceModel.longitude) - func.radians(lon))
                     + func.sin(func.radians(lat))
                     * func.sin(func.radians(PlaceModel.latitude))
                 )
+                # Rounding at coincident coordinates must not push acos outside [-1, 1].
+                dist = 6371 * func.acos(func.least(1.0, func.greatest(-1.0, cosine)))
                 stmt = (
                     select(PlaceModel, dist.label("distance_km"))
                     .where(PlaceModel.id.in_(ids))
                     .where(PlaceModel.latitude.isnot(None))
                     .where(PlaceModel.longitude.isnot(None))
                     .where(self._visible_places_filter())
-                    .order_by(self._category_priority(), dist.asc(), PlaceModel.id.asc())
+                    .order_by(dist.asc(), self._category_priority(), PlaceModel.id.asc())
                 )
             else:
                 ordering = case(

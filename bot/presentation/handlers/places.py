@@ -1,3 +1,5 @@
+import re
+
 from aiogram import F, Router
 from aiogram.types import (
     CallbackQuery,
@@ -16,6 +18,7 @@ from infrastructure.db.EasticSearch import ElasticPlacesIndexer
 from presentation.handlers.enums.places import Places as PlacesText  # Enum с текстами кнопок
 from infrastructure.core.logger_config import setup_logger
 from infrastructure.core.error_handler import catch_handler_errors
+from presentation.events import track_handler, log_event
 
 logger = setup_logger()
 PAGE_SIZE = 4
@@ -33,6 +36,7 @@ class PlacesState(StatesGroup):
 @router.message(State(None), F.text == PlacesText.ABANDONED_PLACES.value)
 @router.message(State(None), Command("industrial_and_abandoned_places"))
 @catch_handler_errors()
+@track_handler
 async def cmd_industrial_and_abandoned_places(
     message: Message, state: FSMContext, db: AsyncDatabase
 ):
@@ -61,13 +65,13 @@ async def cmd_industrial_and_abandoned_places(
     )
 
 # Обработка геолокации
-@router.message(StateFilter(PlacesState.industrial_and_abandoned_places), F.location)
+@router.message(StateFilter(None, PlacesState.industrial_and_abandoned_places), F.location)
 @catch_handler_errors()
+@track_handler
 async def location(
     message: Message, state: FSMContext, db: AsyncDatabase, elastic: ElasticPlacesIndexer
 ):
-    logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}):"
-                f" {message.location.latitude} {message.location.longitude}")
+    await state.set_state(PlacesState.industrial_and_abandoned_places)
     await state.update_data(location={"latitude": message.location.latitude, "longitude": message.location.longitude})
     info = await state.get_data()
     search_info = info.get("search")
@@ -105,6 +109,7 @@ async def location(
 # Отмена просмотра мест и выход в главное меню
 @router.message(StateFilter(PlacesState.industrial_and_abandoned_places), F.text == PlacesText.CANCEL_PLACES_VIEW.value)
 @catch_handler_errors()
+@track_handler
 async def cancel_view_places(message: Message, state: FSMContext, db: AsyncDatabase):
     logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}):"
                 f" {message.text}")
@@ -118,6 +123,7 @@ async def cancel_view_places(message: Message, state: FSMContext, db: AsyncDatab
 # Отмена поиска
 @router.message(StateFilter(PlacesState.industrial_and_abandoned_places), F.text == PlacesText.DROP_SEARCH_MODE.value)
 @catch_handler_errors()
+@track_handler
 async def cancel_search(message: Message, state: FSMContext, db: AsyncDatabase):
     logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}):"
                 f" {message.text}")
@@ -145,6 +151,7 @@ async def cancel_search(message: Message, state: FSMContext, db: AsyncDatabase):
 # Отмена геолокации
 @router.message(StateFilter(PlacesState.industrial_and_abandoned_places), F.text == PlacesText.DROP_LOCATION.value)
 @catch_handler_errors()
+@track_handler
 async def cancel_location(
     message: Message, state: FSMContext, db: AsyncDatabase, elastic: ElasticPlacesIndexer
 ):
@@ -189,6 +196,7 @@ async def cancel_location(
 # Пагинация
 @router.callback_query(F.data.startswith("num_"), StateFilter(PlacesState.industrial_and_abandoned_places))
 @catch_handler_errors()
+@track_handler
 async def view_places_pagination(callback: CallbackQuery, state: FSMContext, db: AsyncDatabase,
                                  elastic: ElasticPlacesIndexer):
     info = await state.get_data()
@@ -233,6 +241,7 @@ async def view_places_pagination(callback: CallbackQuery, state: FSMContext, db:
                 (F.text != PlacesText.DROP_SEARCH_MODE.value) &
                 (~F.text.startswith("/place_")))
 @catch_handler_errors()
+@track_handler
 async def search_places(message: Message, state: FSMContext, db: AsyncDatabase,
                                                  elastic: ElasticPlacesIndexer):
     logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}):"
@@ -260,27 +269,40 @@ async def search_places(message: Message, state: FSMContext, db: AsyncDatabase,
         line_count=PAGE_SIZE
     )
 
-# Детальное описание места
-@router.message(StateFilter(PlacesState.industrial_and_abandoned_places),
-                (F.text != PlacesText.CANCEL_PLACES_VIEW.value) &
-                (F.text != PlacesText.DROP_SEARCH_MODE.value) &
-                (F.text.startswith("/place_")))
+# Direct commands also work from the main menu and during social input.
+@router.message(F.text.startswith("/place_"))
 @catch_handler_errors()
+@track_handler
 async def description_places(message: Message, state: FSMContext, db: AsyncDatabase):
-    logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}):"
-                f" {message.text}")
-    place_id = message.text.split("_")[1]
-    info = await state.get_data()
-    callback_data = info.get("callback_data")
-    search = info.get("search")
-    start_slice = int(callback_data.split("_")[2])
-    back_to_list = f"num_back_{start_slice}"
+    command = (message.text or "").split()[0].split("@", 1)[0].removeprefix("/")
+    await open_place(message, state, db, command)
 
+
+async def open_place(message: Message, state: FSMContext, db: AsyncDatabase, payload: str):
+    match = re.fullmatch(r"place_([1-9][0-9]{0,9})", payload)
+    if not match or int(match[1]) > 2147483647:
+        log_event("place_open", message.from_user.id, "invalid_id")
+        await state.clear()
+        await message.answer(
+            "Некорректная ссылка на место. Выберите место из списка.",
+            reply_markup=await get_help_btn(message=message, db=db),
+        )
+        return
+    place_id = int(match[1])
+    if await state.get_state() != PlacesState.industrial_and_abandoned_places.state:
+        await state.clear()
+        await state.set_state(PlacesState.industrial_and_abandoned_places)
+        await state.update_data(callback_data="num_back_0")
+        await message.answer(
+            "Карточка места. Можно вернуться к списку или найти места рядом.",
+            reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value),
+        )
+    info = await state.get_data()
+    raw_offset = info.get("callback_data") or "num_back_0"
+    match = re.fullmatch(r"num_(?:back|incr|decr)_([0-9]+)", raw_offset)
+    back_to_list = f"num_back_{int(match[1]) if match else 0}"
+    await state.update_data(callback_data=back_to_list)
     await PlacesView.view_place_description(
-        message=message,
-        place_id=place_id,
-        callback_data=back_to_list,
-        db=db,
-        search=search,
-        user_id=message.from_user.id,
+        message=message, place_id=place_id, callback_data=back_to_list,
+        db=db, search=info.get("search"), user_id=message.from_user.id,
     )
