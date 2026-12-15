@@ -1,10 +1,11 @@
 from typing import Annotated, Literal
 from starlette.concurrency import run_in_threadpool
 import json
-from fastapi import APIRouter, Depends, Request, Response, UploadFile, Query
+from fastapi import APIRouter, Depends, Request, Response, UploadFile, Query, Form
 from fastapi.responses import StreamingResponse
 from domain.rules import DomainError
 from application.users import public_user
+from application.kml import MAX_KML_BYTES
 from .schemas import Register, Login, TelegramMiniAppAuth, PlaceInput, Search, ReviewInput, ReportInput, Decision, UserUpdate, CategoryInput, DescriptionUpdate, AdminPlaceUpdate, ItineraryInput
 
 router = APIRouter(prefix='/api')
@@ -258,6 +259,16 @@ async def user_update(id: int, data: UserUpdate, ctx: Ctx):
 @router.post('/admin/categories', status_code=201)
 async def add_category(data: CategoryInput, ctx: Ctx):
     return await ctx[0].moderation.category(signed(ctx), data.model_dump())
+
+
+@router.post('/admin/places/import-kml')
+async def import_kml(file: UploadFile, category_id: Annotated[int, Form(gt=0)], ctx: Ctx):
+    actor = signed(ctx)
+    actor.require('moderator', 'admin')
+    if not (file.filename or '').lower().endswith('.kml'):
+        raise DomainError('Выберите файл с расширением .kml')
+    data = await file.read(MAX_KML_BYTES + 1)
+    return await ctx[0].moderation.import_kml(actor, category_id, data)
 
 
 @router.put('/admin/categories/{id}')

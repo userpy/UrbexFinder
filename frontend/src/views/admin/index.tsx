@@ -1,5 +1,6 @@
 "use client";
 import { CategoryIconPicker } from "./category-icon-picker";
+import { KmlImport } from "./kml-import";
 import { DeleteReview, PlaceDetail } from "@/widgets/place-detail";
 import { DeletePlaceDialog } from "./delete-place-dialog";
 import { DeleteCategoryDialog } from "./delete-category-dialog";
@@ -35,6 +36,7 @@ const labels: Record<string, string> = {
   queue: "Очередь мест",
   photos: "Фотографии",
   places: "Все места",
+  import: "Импорт KML",
   users: "Пользователи",
   reviews: "Отзывы",
   reports: "Жалобы",
@@ -42,6 +44,7 @@ const labels: Record<string, string> = {
 };
 export function AdminView() {
   const { user, loading } = useSession();
+  const [importBusy, setImportBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [deletePlace, setDeletePlace] = useState(false);
@@ -95,6 +98,7 @@ export function AdminView() {
   const kind = tab === "queue" ? "places" : tab;
   useEffect(() => {
     if (!user || user.role === "user") return;
+    if (tab === "import") return;
     if (tab === "overview") {
       Promise.all(
         ["places", "photos", "reports", "reviews"].map(
@@ -217,7 +221,9 @@ export function AdminView() {
             <button
               className={tab === k ? "active" : ""}
               key={k}
+              disabled={importBusy}
               onClick={() => {
+                setError("");
                 setTab(k);
                 setPage(1);
                 setSelected(null);
@@ -237,7 +243,7 @@ export function AdminView() {
             {error}
           </p>
         )}
-        {tab === "overview" ? (
+        {tab === "import" ? <KmlImport onBusyChange={setImportBusy} /> : tab === "overview" ? (
           <>
             <p className="muted">Заявки, ожидающие решения</p>
             <div className="stat-grid">

@@ -3,7 +3,7 @@ from urbex_shared.catalog import published_filter
 from decimal import Decimal
 import json
 from sqlalchemy.ext.asyncio import async_object_session
-from sqlalchemy import select, func, delete, text, Numeric, bindparam, Integer, case, or_
+from sqlalchemy import select, func, delete, text, Numeric, bindparam, Integer, case, or_, insert, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from domain.rules import DomainError
 from infrastructure.db.locations import component_filter, resolve_locations
@@ -77,6 +77,23 @@ class SqlRepository:
         self.session.add(obj)
         await self.session.flush()
         return await serialize(obj)
+
+    async def import_places(self, values):
+        # Serialize KML imports so simultaneous uploads cannot create duplicates.
+        # Keep the lock and inserts in the request transaction, including audit.
+        await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('kml_import', 0))"))
+        unique = {}
+        for value in values:
+            unique.setdefault((value['name'], value['latitude'], value['longitude']), value)
+        existing = set((await self.session.execute(
+            select(Place.name, Place.latitude, Place.longitude).where(
+                tuple_(Place.name, Place.latitude, Place.longitude).in_(list(unique))
+            )
+        )).tuples().all())
+        new_places = [v for key, v in unique.items() if key not in existing]
+        if new_places:
+            await self.session.execute(insert(Place), new_places)
+        return len(new_places)
 
     async def update(self, kind, id, values):
         if kind == 'reviews' and id < 0:

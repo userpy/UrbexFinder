@@ -1,11 +1,30 @@
 from .ports import Repository, PhotoStorage
 from datetime import datetime, timezone
 from domain.rules import DomainError, can_read, moderation_decision
+from asyncio import to_thread
+from .kml import parse_kml
 
 
 class ModerationService:
     def __init__(self, repo: Repository, storage: PhotoStorage | None = None, places=None):
         self.repo, self.storage, self.places = repo, storage, places
+
+    async def import_kml(self, actor, category_id, data):
+        actor.require('moderator', 'admin')
+        category = await self.repo.get('categories', category_id, lock=True)
+        if not category['active']:
+            raise DomainError('Категория недоступна для выбора')
+        parsed = await to_thread(parse_kml, data)
+        values = [dict(point, category_id=category['id'], category=category['name'],
+                       author_id=actor.id, status='published') for point in parsed['points']]
+        imported = await self.repo.import_places(values)
+        result = dict(category_id=category_id, total=parsed['total'], imported=imported,
+                      duplicates=len(values) - imported, invalid=parsed['invalid'],
+                      unsupported=parsed['unsupported'])
+        import json
+        await self.repo.audit(actor.id, 'places.import_kml', f'categories:{category_id}',
+                              json.dumps(result, ensure_ascii=False))
+        return result
 
     async def moderate(self, actor, kind, id, status, reason):
         actor.require('moderator', 'admin')
