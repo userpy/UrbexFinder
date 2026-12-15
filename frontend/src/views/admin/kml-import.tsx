@@ -77,7 +77,7 @@ export function KmlImport({ onBusyChange }: { onBusyChange: (busy: boolean) => v
   }
 
   return (
-    <form className="panel" onSubmit={submit} aria-busy={busy}>
+    <form className="panel" style={{ width: "100%", maxWidth: 750, minWidth: 0 }} onSubmit={submit} aria-busy={busy}>
       <p className="muted">
         Точки из файла будут сразу опубликованы в выбранной категории.
         Названия, описания и адреса сохранятся. Линии и полигоны будут пропущены.
