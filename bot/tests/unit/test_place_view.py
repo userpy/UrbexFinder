@@ -17,6 +17,8 @@ def _render_place(nonexistent_reports_count: int) -> str:
             "description": "Описание",
             "name": "Место",
             "full_address": "Адрес",
+            "latitude": 55.123456,
+            "longitude": 37.654321,
             "search": None,
             "rating_avg": 0,
             "rating_count": 0,
@@ -41,6 +43,14 @@ def test_place_card_hides_nonexistent_notice_without_reports():
     assert "Возможно, не существует" not in rendered
 
 
+def test_place_card_shows_coordinates_and_yandex_map_link():
+    rendered = _render_place(nonexistent_reports_count=0)
+
+    assert "55.12345" in rendered
+    assert "37.65432" in rendered
+    assert "https://yandex.ru/maps/?ll=37.654321%2C55.123456&z=20" in rendered
+
+
 def test_place_card_does_not_render_none_address():
     renderer = TemplateRenderer(template_dir=str(TEMPLATE_DIR))
     rendered = renderer.render(
@@ -49,6 +59,8 @@ def test_place_card_does_not_render_none_address():
             "description": "Описание",
             "name": "Место",
             "full_address": None,
+            "latitude": None,
+            "longitude": None,
             "search": None,
             "rating_avg": 0,
             "rating_count": 0,
