@@ -201,6 +201,11 @@ def _parse_general(results: list, query: str) -> tuple[dict, ...]:
             'category': str(row.get('category') or '').strip()[:40] or None,
             'score': float(row['score']) if isinstance(row.get('score'), (int, float)) else None,
             'query': query,
+            'published_at': next((
+                row[key].strip()[:80]
+                for key in ('publishedDate', 'published_at', 'published_date', 'date')
+                if isinstance(row.get(key), str) and row[key].strip()
+            ), None),
         })
     return tuple(items)
 

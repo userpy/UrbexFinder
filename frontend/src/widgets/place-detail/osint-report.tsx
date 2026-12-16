@@ -64,14 +64,24 @@ type PlaceFact = {
   name?: string;
   source?: "card" | "report";
   relationship?: "current" | "former" | "unspecified";
+  kind?: "ownership" | "affiliation" | "operator" | "tenant" | "unspecified";
   source_title: string;
   source_url: string;
+  source_date?: string | null;
   excerpt?: string;
 };
 
 type OsintPlaceFacts = {
   alternate_names: PlaceFact[];
   organizations: PlaceFact[];
+};
+
+const ORGANIZATION_KIND_LABELS = {
+  ownership: "Собственность",
+  affiliation: "Ведомственная принадлежность",
+  operator: "Управление и эксплуатация",
+  tenant: "Аренда",
+  unspecified: "Связь с организацией",
 };
 
 type VerificationDecision = {
@@ -768,11 +778,16 @@ function OsintReportDialog({
                           {report.place_facts.organizations.map((fact, index) => (
                             <li key={`${fact.source_url}-${fact.excerpt}-${index}`}>
                               <span className="osint-fact-relationship">
-                                {fact.relationship === "former" ? "Ранее" : fact.relationship === "current" ? "Сейчас" : "Период не уточнён"}
+                                {ORGANIZATION_KIND_LABELS[fact.kind ?? "unspecified"]}
+                                {" · "}
+                                {fact.relationship === "former" ? "Ранее" : fact.relationship === "current" ? "На момент публикации" : "Период не уточнён"}
                               </span>
                               <a href={fact.source_url} target="_blank" rel="noopener noreferrer">
                                 {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
                               </a>
+                              <span className="osint-fact-source">
+                                {fact.source_date ? `Дата источника: ${fact.source_date}` : "Дата источника не указана"}
+                              </span>
                               {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
                             </li>
                           ))}

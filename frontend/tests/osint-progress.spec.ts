@@ -99,6 +99,10 @@ test("place aliases and organization claims link to their evidence", async ({ pa
       organizations: [{
         relationship: "former", source_title: "История лагеря",
         source_url: "https://example.org/history", excerpt: "Ранее принадлежал заводу «Салют».",
+      }, {
+        relationship: "current", kind: "ownership", source_title: "Публикация 2010 года",
+        source_url: "https://example.org/owner", source_date: "2010-03-15",
+        excerpt: "Сейчас собственник территории — ООО «Лес».",
       }],
     },
   };
@@ -108,6 +112,9 @@ test("place aliases and organization claims link to their evidence", async ({ pa
   await expect(page.getByText("ДОЛ Орлёнок", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Организации и принадлежность" })).toBeVisible();
   await expect(page.getByText("Ранее принадлежал заводу «Салют».")).toBeVisible();
+  await expect(page.getByText("Собственность · На момент публикации", { exact: true })).toBeVisible();
+  await expect(page.getByText("Дата источника: 2010-03-15", { exact: true })).toBeVisible();
+  await expect(page.getByText("Дата источника не указана", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "История лагеря" }).first()).toHaveAttribute("href", "https://example.org/history");
 });
 

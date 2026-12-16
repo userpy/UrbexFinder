@@ -9,10 +9,10 @@ import re as _re
 import typing as _typing
 
 
-OSINTQueryStrategy = _typing.Literal['exact', 'local', 'alias', 'site', 'coordinates', 'fallback', 'images']
+OSINTQueryStrategy = _typing.Literal['exact', 'local', 'alias', 'site', 'organizations', 'coordinates', 'fallback', 'images']
 _QG_SITES: tuple[str, ...] = _search_scopes.DISCOVERY_SCOPES
 _QG_MAX_QUERY_LENGTH = 200
-_QG_MAX_TEXT_QUERIES = 6
+_QG_MAX_TEXT_QUERIES = _limits._MAX_QUERIES
 _QG_MAX_IMAGE_QUERIES = 3
 
 
@@ -93,6 +93,17 @@ def _qg_site_queries(name: str, location: str = '') -> list[str]:
     return queries
 
 
+def _qg_organization_query(name: str, location: str) -> str:
+    """Reserve space for both geography and the affiliation question."""
+    prefix = 'Какой организации принадлежал'
+    suffix = 'нынешний собственник'
+    location = _qg_compose(*location.split(), limit=80)
+    name_limit = _QG_MAX_QUERY_LENGTH - len(prefix) - len(suffix) - len(location) - 3
+    name = (_qg_compose(*name.split(), limit=name_limit)
+            or _sources_profile.search_text(name, max_len=name_limit))
+    return _qg_compose(prefix, name, location, suffix)
+
+
 def generate_osint_queries(place: dict, *, max_queries: int = _QG_MAX_TEXT_QUERIES,
                      image: bool = False) -> list[OSINTSearchQuery]:
     """Return prioritized *diverse* queries. Defaults work with SearXNG JSON API."""
@@ -136,6 +147,9 @@ def generate_osint_queries(place: dict, *, max_queries: int = _QG_MAX_TEXT_QUERI
     else:
         if name:
             add('exact', 110, name, settlement or region)
+            candidates.append(OSINTSearchQuery(
+                'organizations', _qg_organization_query(name, location or coords), 105,
+            ))
             for index, query in enumerate(_qg_site_queries(name, location)):
                 candidates.append(OSINTSearchQuery('site', query, 100 - index))
             for alias in aliases[:5]:
@@ -152,10 +166,9 @@ def generate_osint_queries(place: dict, *, max_queries: int = _QG_MAX_TEXT_QUERI
             if location:
                 add('local', 60, location)
 
-    # Query quotas: favor three *different groups* of sites without adding
-    # HTTP requests. Keep exact, alias and local search for identity matching.
+    # Keep a dedicated affiliation query alongside identity and catalog search.
     order = (['images'] if image else
-             ['exact', 'site', 'alias', 'site', 'local', 'site', 'coordinates', 'fallback'])
+             ['exact', 'site', 'organizations', 'alias', 'site', 'local', 'site', 'coordinates', 'fallback'])
     by_strategy: dict[str, list[OSINTSearchQuery]] = {}
     seen: set[str] = set()
     for item in candidates:
@@ -188,6 +201,11 @@ def _search_passes(place: dict) -> tuple[list[str], list[str]]:
     sites = [item.query for item in candidates if item.strategy == 'site']
     if sites:
         initial.append(sites[0])
+    # Always ask about affiliation, even when the identity queries already
+    # produce enough sources and the second pass will not run.
+    organizations = next((item.query for item in candidates if item.strategy == 'organizations'), None)
+    if organizations:
+        initial.append(organizations)
     remaining = [item for item in candidates if item.query not in initial
                  and item.strategy not in {'exact', 'local'}]
     expansion = []

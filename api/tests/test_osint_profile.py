@@ -52,7 +52,7 @@ def test_catalog_queries_include_available_geography(metadata, location):
     assert all(query.startswith(f'{subject} (site:') for query in site_queries)
     assert any('site:urban3p.ru' in query for query in site_queries)
     assert any('site:swalker.ru' in query for query in site_queries)
-    assert len(queries) <= 6
+    assert len(queries) <= 7
 
 
 def test_catalog_queries_keep_geography_and_complete_operators_with_long_names():

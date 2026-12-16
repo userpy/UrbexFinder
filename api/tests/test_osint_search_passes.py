@@ -119,11 +119,12 @@ def test_sufficient_verified_sources_stop_after_primary_search(search_backend):
     calls = search_backend(lambda p: [hit(str(i)) for i in range(3)] if p['categories'] == 'general' else [])
     report = build()
     general = [p for p in calls if p['categories'] == 'general']
-    assert len(general) == 2
+    assert len(general) == 3
     assert all(p['pageno'] == 1 for p in general)
     assert all('Истра Московская область' in p['q'] for p in general)
     assert any('site:urban3p.ru' in p['q'] and 'site:swalker.ru' in p['q'] for p in general)
     assert all('Полярная звезда' not in p['q'] for p in general)
+    assert any('Какой организации принадлежал' in p['q'] for p in general)
     assert report['search_diagnostics']['passes'] == 1
     assert report['search_diagnostics']['confirmed_after_first_pass'] == 3
     assert report['search_diagnostics']['expansion_reason'] == 'enough_sources'
@@ -165,8 +166,27 @@ def test_sparse_search_expands_alias_catalog_coordinates_and_second_page(search_
     assert report['search_diagnostics']['confirmed_after_first_pass'] == 1
     assert report['search_diagnostics']['passes'] == 2
     assert report['search_diagnostics']['requested'] == len(calls)
-    assert len(report['queries']) == 6
+    assert len(report['queries']) == 7
     assert len(calls) == len(report['queries']) + len(report['image_queries'])
+
+
+def test_organization_query_adds_dated_claim_even_with_sufficient_general_sources(search_backend):
+    def results(params):
+        if params['categories'] != 'general':
+            return []
+        if params['q'].startswith('Какой организации принадлежал'):
+            return [dict(hit('history'), content='Ранее завод принадлежал министерству.',
+                         publishedDate='2012-05-10T12:00:00Z')]
+        return [hit(str(i)) for i in range(3)]
+
+    search_backend(results)
+    report = _reports_assembly.build_osint_report('https://search.example', '', PLACE)
+    assert report['search_diagnostics']['passes'] == 1
+    claims = report['place_facts']['organizations']
+    assert len(claims) == 1
+    assert claims[0]['source_url'] == 'https://example.org/history'
+    assert claims[0]['source_date'] == '2012-05-10'
+    assert claims[0]['relationship'] == 'former'
 
 
 def test_unconfirmed_or_duplicate_sources_do_not_suppress_expansion(search_backend):
@@ -190,7 +210,7 @@ def test_empty_results_expand_without_paginating_empty_queries(search_backend):
     assert report['search_diagnostics']['passes'] == 2
     assert report['search_diagnostics']['successful'] == len(calls)
     assert all(p['pageno'] == 1 for p in calls)
-    assert len(report['queries']) <= 6
+    assert len(report['queries']) <= 7
 
 
 def test_failed_expansion_preserves_first_pass_results(search_backend):
@@ -231,7 +251,7 @@ def test_expansion_does_not_restart_expired_budget(search_backend, monkeypatch):
     report = build()
     assert report['search_diagnostics']['passes'] == 1
     assert report['search_diagnostics']['expansion_reason'] == 'budget_exhausted'
-    assert len([p for p in calls if p['categories'] == 'general']) == 2
+    assert len([p for p in calls if p['categories'] == 'general']) == 3
     assert report['total'] == 1
 
 
@@ -323,7 +343,7 @@ def test_sparse_metadata_keeps_requests_bounded_and_unique(search_backend, place
     report = build({'id': 1, **place})
     keys = [(p['q'], p['categories'], p['pageno']) for p in calls]
     assert len(keys) == len(set(keys))
-    assert 1 <= len(report['queries']) <= 6
+    assert 1 <= len(report['queries']) <= 7
 
 
 def test_missing_metadata_still_rejects_search(search_backend):

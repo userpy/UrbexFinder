@@ -51,9 +51,9 @@ def test_full_report_contains_retrieval_and_verification_diagnostics(search_back
     search_backend(lambda p: [hit(str(i)) for i in range(3)] if p['categories'] == 'general' else [])
     report = _reports_assembly.build_osint_report('https://search.example', '', PLACE)
     diagnostics = report['pipeline_diagnostics']
-    assert diagnostics['retrieval']['text_hits'] == 6
+    assert diagnostics['retrieval']['text_hits'] == 9
     assert diagnostics['retrieval']['unique_sources'] == 3
-    assert diagnostics['retrieval']['duplicates'] == 3
+    assert diagnostics['retrieval']['duplicates'] == 6
     assert diagnostics['verification']['sources']['accepted'] == 3
     assert diagnostics['verification']['sources']['selected_not_evaluated'] == 0
     assert diagnostics['request']['elapsed_ms'] >= 0

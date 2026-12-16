@@ -170,7 +170,7 @@ def test_osint_queries_cover_name_address_and_coordinates():
     assert site_queries[0].startswith('Усадьба Липки Александров Владимирская область (site:urban3p.ru')
     assert 'site:swalker.ru' in site_queries[0]
     assert all(len(query) <= 200 and query.endswith(')') for query in site_queries)
-    assert len(queries) <= 6
+    assert len(queries) <= 7
     name_only = _search_queries._queries_for({'name': 'Только имя'})
     assert name_only[0] == 'Только имя'
     assert any(query.startswith('Только имя (site:urban3p.ru') for query in name_only)
