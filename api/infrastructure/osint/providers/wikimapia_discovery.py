@@ -9,7 +9,7 @@ from domain.rules import DomainError
 from infrastructure.osint.search.client import _search
 from infrastructure.osint.sources.profile import build_place_profile, search_text
 from infrastructure.osint.providers.generic import wikimapia_photos_for_links
-from infrastructure.osint.sources.identity import coordinates, distance, kinds, name_cues, source_key, verify_report, verify_source, normalized
+from infrastructure.osint.sources.identity import coordinates, distance, kinds, name_cues, source_key, verify_report, verify_source, normalized, wikimapia_footprint_contains
 from infrastructure.osint.providers.wikimapia import object_url
 from infrastructure.osint.providers.wikimapia_map import nearby_places
 
@@ -151,10 +151,18 @@ def _map_gallery(place, rows):
             for field in ('latitude', 'longitude'):
                 if primary.get(field) in (None, ''):
                     primary[field] = row[field]
-            if (not coordinates(primary) or distance(coordinates(place), coordinates(primary)) > 100
+            if not primary.get('wikimapia_geometry') and row.get('wikimapia_geometry'):
+                primary['wikimapia_geometry'] = row['wikimapia_geometry']
+            if (not coordinates(primary)
+                    or (distance(coordinates(place), coordinates(primary)) > 100
+                        and not wikimapia_footprint_contains(coordinates(place), primary, key))
                     or not _map_name_matches(place, dict(primary, url=row['url']))):
                 continue
-            photos.append(dict(photo, page_identity=primary, match_method='name_coordinates'))
+            # Footprint matches must be rechecked from their saved geometry;
+            # do not route them through legacy name_coordinates exemptions.
+            method = ('name_footprint' if distance(coordinates(place), coordinates(primary)) > 100
+                      else 'name_coordinates')
+            photos.append(dict(photo, page_identity=primary, match_method=method))
         # Only independently matched map metadata grants a reference here.
         # The normal verifier still rejects conflicting types/addresses.
         verified = verify_report({'photos': photos}, place, [row['url']])['photos']

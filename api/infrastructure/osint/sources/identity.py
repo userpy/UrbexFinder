@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v26. Shared source and photo identity verification.
+v27. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -19,8 +19,9 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlparse
 import re
 
 from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
+from infrastructure.osint.providers.wikimapia_geometry import contains_point, polygon_points
 
-VERSION = 26
+VERSION = 27
 
 # Names common to many sites must not be accepted without a precise cue.
 _COMMON_NAMES = set("""
@@ -173,6 +174,24 @@ def contextual_match(place: dict, source: dict) -> tuple[str, ...]:
 def distance(a, b) -> float:
     la, lo, lb, lob = map(radians, (*a, *b))
     return 6371000 * 2 * asin(min(1, sqrt(sin((lb - la)/2)**2 + cos(la)*cos(lb)*sin((lob - lo)/2)**2)))
+
+
+def wikimapia_footprint_contains(point, identity, key):
+    """Same-object map geometry may explain an offset from the page's centre."""
+    geometry = identity.get('wikimapia_geometry')
+    primary_point = coordinates(identity)
+    if (not point or not primary_point or not re.fullmatch(r'wikimapia\.org:\d+', key)
+            or identity.get('source_key') != key or not isinstance(geometry, dict)
+            or geometry.get('source_key') != key):
+        return False
+    polygon = polygon_points(geometry.get('polygon'))
+    if not polygon:
+        return False
+    centre = ((min(p[1] for p in polygon) + max(p[1] for p in polygon)) / 2,
+              (min(p[0] for p in polygon) + max(p[0] for p in polygon)) / 2)
+    # Do not let an outline mask conflicting page coordinates or huge areas.
+    return (distance(primary_point, centre) <= 25 and distance(point, centre) <= 1500
+            and contains_point(point, polygon))
 
 
 @dataclass(frozen=True)
@@ -365,6 +384,10 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
 
     cues = name_cues(place_name)
     same_name = words_present(cues, title)
+    if (compatible and cues and same_name
+            and wikimapia_footprint_contains(a, primary, key)):
+        return Decision("accepted", ("Совпали название и тип; точка находится внутри контура объекта Wikimapia",),
+                        ("name", "footprint", "type"))
     phrase_match = _title_has_name_phrase(place_name, title)
     fine_local = profile.districts
     settlements = profile.localities

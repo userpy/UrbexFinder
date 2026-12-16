@@ -2,7 +2,8 @@
 
 The site's interactive map uses /z1/itiles/{quadkey}.xy. Rows contain an
 object ID, bounding box and translated names even when its HTML page is broken.
-Only those fields are used; map tiles themselves are never treated as photos.
+The encoded object outline can confirm a point inside a large territory;
+map tiles themselves are never treated as photos.
 """
 from math import asinh, cos, floor, pi, radians, tan
 import re
@@ -12,6 +13,7 @@ import httpx
 
 from domain.rules import DomainError
 from infrastructure.osint.sources.identity import coordinates, distance
+from infrastructure.osint.providers.wikimapia_geometry import contains_point, decode_polygon
 
 _PATH = re.compile(r'/z1/itiles/(?:[0-3]{3}/)*[0-3]{1,3}\.xy')
 
@@ -78,7 +80,10 @@ def _parse_tile(body, point):
                 continue
             identity = {'latitude': (bottom + top) / 2, 'longitude': (left + right) / 2}
             metres = distance(point, coordinates(identity))
-            if metres > 100:
+            if metres > 1500:
+                continue
+            polygon = decode_polygon(fields[7], (left, right, bottom, top)) if len(fields) == 8 else []
+            if metres > 100 and not contains_point(point, polygon):
                 continue
             titles = {}
             for translation in fields[5].split(b'\x1f'):
@@ -91,6 +96,10 @@ def _parse_tile(body, point):
             if not title:
                 continue
             object_id = fields[0].decode('ascii')
+            if polygon:
+                identity['wikimapia_geometry'] = {
+                    'source_key': 'wikimapia.org:' + object_id, 'polygon': polygon,
+                }
             result.append(dict(identity, source_key='wikimapia.org:' + object_id,
                                url=f'https://wikimapia.org/{object_id}/ru/', title=title,
                                distance=metres))

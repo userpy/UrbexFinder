@@ -5,6 +5,8 @@ import pytest
 from domain.rules import DomainError
 import infrastructure.osint.providers.wikimapia_discovery as discovery
 from infrastructure.osint.photos.source_gallery import source_photos
+from infrastructure.osint.providers.wikimapia_map import _parse_tile
+from test_wikimapia_map import OGONEK_POINT, OGONEK_TILE
 
 
 PLACE = {
@@ -14,6 +16,11 @@ PLACE = {
     'category': 'Заброшенные пионерские лагеря',
 }
 URL = 'https://wikimapia.org/9686676/ru/'
+OGONEK = {
+    'id': 42, 'name': 'Лагерь Огонёк',
+    'latitude': OGONEK_POINT[0], 'longitude': OGONEK_POINT[1],
+    'full_address': 'Алексино, Московская область',
+}
 
 
 def photo(url=URL, **identity):
@@ -63,6 +70,63 @@ def test_distant_namesake_is_skipped_and_later_nearby_object_is_used(monkeypatch
         photo(distant, latitude=54.8, longitude=39.8) if links[0]['url'] == distant else photo(),
     ])
     assert discovery.discover_photos(PLACE, 'http://search', '') == [photo()]
+
+
+@pytest.mark.parametrize('broken_metadata', [False, True])
+def test_ogonek_inside_outline_recovers_gallery_and_survives_cached_rechecks(monkeypatch, broken_metadata):
+    import json
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    row = _parse_tile(OGONEK_TILE, OGONEK_POINT)[0]
+    identity = {'source_key': row['source_key']} if broken_metadata else {
+        'source_key': row['source_key'],
+        'title': 'Заброшенный пионерлагерь «Огонек» (Алексино)',
+        'latitude': 55.9292742, 'longitude': 36.9656521,
+    }
+    images = [dict(photo(row['url']), image_url=f'https://photos.wikimapia.org/p/{path}_big.jpg',
+                   page_identity=deepcopy(identity)) for path in ('00/03/10/91/37', '00/03/43/95/79')]
+    monkeypatch.setattr(discovery, 'nearby_places', lambda place: [row])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *args: deepcopy(images))
+    monkeypatch.setattr(discovery, '_search', lambda *args: pytest.fail('Map outline is sufficient'))
+    original = deepcopy(OGONEK)
+    photos = source_photos(OGONEK, search_url='http://search')
+    assert OGONEK == original
+    assert len(photos) == 2
+    assert all(p['match_method'] == 'name_footprint' for p in photos)
+    assert all(p['page_identity']['wikimapia_geometry'] == row['wikimapia_geometry'] for p in photos)
+    report = {'items': [], 'photos': photos}
+    for _ in range(3):
+        report = _refilter_report(json.loads(json.dumps(report)), OGONEK)
+        assert report['confirmed_total'] == 1
+        assert report['photos_total'] == 2
+        assert 'footprint' in report['verification']['sources'][0]['evidence']
+    outside = dict(OGONEK, latitude=55.9279, longitude=36.9618)
+    assert _refilter_report(report, outside)['photos'] == []
+
+
+@pytest.mark.parametrize('changes', [
+    {'title': 'Пионерский лагерь «Дружба»'},
+    {'title': 'Завод «Огонек»'},
+    {'latitude': 55.932},
+    {'source_key': 'wikimapia.org:999'},
+    {'address': 'Алексино, Тульская область'},
+    {'wikimapia_geometry': {'source_key': 'wikimapia.org:999', 'polygon': []}},
+])
+def test_ogonek_outline_never_overrides_conflicting_page_evidence(monkeypatch, changes):
+    row = _parse_tile(OGONEK_TILE, OGONEK_POINT)[0]
+    image = photo(**dict(row, **changes))
+    monkeypatch.setattr(discovery, 'nearby_places', lambda place: [row])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *args: [image])
+    assert discovery.discover_photos(OGONEK, '', '') == []
+
+
+def test_cached_outline_is_not_reused_for_point_outside_camp():
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    row = _parse_tile(OGONEK_TILE, OGONEK_POINT)[0]
+    image = photo(**row)
+    outside = dict(OGONEK, latitude=55.9279, longitude=36.9618)
+    assert _refilter_report({'photos': [image]}, outside)['photos'] == []
 
 
 @pytest.mark.parametrize('identity', [

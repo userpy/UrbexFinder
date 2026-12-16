@@ -222,6 +222,32 @@ def test_name_coordinates_gallery_is_kept_in_final_merge(search_backend, monkeyp
     assert report['photos_total'] == len(photos)
 
 
+def test_ogonek_footprint_gallery_survives_full_report_pipeline(search_backend, monkeypatch):
+    from infrastructure.osint.providers.wikimapia_map import _parse_tile
+    from infrastructure.osint.reports.verification import _refilter_report
+    from test_wikimapia_map import OGONEK_POINT, OGONEK_TILE
+
+    place = dict(PLACE, name='Лагерь Огонёк', full_address='Алексино, Московская область',
+                 latitude=OGONEK_POINT[0], longitude=OGONEK_POINT[1])
+    row = _parse_tile(OGONEK_TILE, OGONEK_POINT)[0]
+    identity = {k: v for k, v in row.items() if k != 'wikimapia_geometry'}
+    photos = [dict(p, source_url=row['url'], query=row['url'], page_identity=identity) for p in PHOTOS[:2]]
+    search_backend(lambda params: [])
+    monkeypatch.setattr(discovery, 'discover_photos', real_discover_photos)
+    monkeypatch.setattr(discovery, 'nearby_places', lambda place: [row])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *args: deepcopy(photos))
+    discovery._cache.clear()
+    try:
+        report = assembly.build_osint_report('https://search', '', place)
+        for _ in range(3):
+            assert report['photos_total'] == 2
+            assert all(p['match_method'] == 'name_footprint' for p in report['photos'])
+            assert report['confirmed_items'][0]['url'] == row['url']
+            report = _refilter_report(report, place)
+    finally:
+        discovery._cache.clear()
+
+
 def test_map_gallery_survives_text_search_deadline(search_backend, monkeypatch):
     search_backend(lambda params: [])
     monkeypatch.setattr(discovery, 'discover_photos', lambda *args: deepcopy(PHOTOS))

@@ -12,6 +12,17 @@ TILE = ('0302310101223|0|7\n'
         '999|100|404065000,404075000,561445000,561455000|14|516|'
         '!Узел связи|1|polygon\n')
 
+# Public Wikimapia object 6945798: the card point is inside its outline,
+# but 139 m from the bounding-box centre used in the page metadata.
+OGONEK_POINT = (55.92987, 36.963688)
+OGONEK_TILE = (
+    '0302310100122|0|7\n'
+    '6945798|3587|369617307,369695735,559278798,559306687|9|23024,44740,63630,46534|'
+    '!Заброшенный пионерлагерь «Огонек»|1|'
+    r'{|_oeAg~utiBjPnRvQfJn\n[kNhb@ajAnLgk@yc@ivBvWysCpy@whAgAkLklAfs@s}ApyEf_@'
+    '\n'
+)
+
 
 def mock_transport(monkeypatch, respond):
     monkeypatch.setattr(httpx, 'HTTPTransport', lambda **kwargs: httpx.MockTransport(respond))
@@ -27,6 +38,37 @@ def test_tile_address_and_nearby_primary_metadata():
     assert rows[0]['latitude'] == pytest.approx(56.145)
     assert rows[0]['longitude'] == pytest.approx(37.407)
     assert rows[0]['distance'] < 30
+
+
+def test_ogonek_outline_keeps_point_inside_camp_beyond_centre_radius():
+    rows = maps._parse_tile(OGONEK_TILE, OGONEK_POINT)
+    assert len(rows) == 1
+    assert rows[0]['source_key'] == 'wikimapia.org:6945798'
+    assert 138 < rows[0]['distance'] < 140
+    geometry = rows[0]['wikimapia_geometry']
+    assert geometry['source_key'] == rows[0]['source_key']
+    assert len(geometry['polygon']) == 13
+    assert geometry['polygon'][0] == [36.962782, 55.930356]
+    # Inside the bounding rectangle, but outside the actual camp outline.
+    assert maps._parse_tile(OGONEK_TILE, (55.9279, 36.9618)) == []
+
+
+@pytest.mark.parametrize('encoded', ['', '_', '\uffff', '?' * 8000, '~' * 40, '???'])
+def test_invalid_outline_never_expands_discovery_radius(encoded):
+    header, row, _ = OGONEK_TILE.split('\n')
+    fields = row.split('|', 7)
+    fields[7] = encoded
+    assert maps._parse_tile(header + '\n' + '|'.join(fields), OGONEK_POINT) == []
+
+
+def test_degenerate_or_out_of_bounds_outline_is_not_containment():
+    from infrastructure.osint.providers.wikimapia_geometry import contains_point, decode_polygon
+
+    encoded = OGONEK_TILE.split('\n')[1].split('|', 7)[7].encode()
+    assert decode_polygon(encoded, (0, 1, 0, 1)) == []
+    assert not contains_point((0, 0), [[0, 0], [1, 1], [2, 2]])
+    assert not contains_point((0, 0), [[0, 0], [1, float('nan')], [2, 0]])
+    assert contains_point((0, 0), [[0, 0], [1, 0], [1, 1], [0, 1]])
 
 
 def test_map_language_markers_are_bytes_not_utf8(monkeypatch):
