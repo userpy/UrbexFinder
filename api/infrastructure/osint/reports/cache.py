@@ -238,6 +238,7 @@ def _get_or_build_osint_report(
             or filtered.get('total') != stored.get('total')
             or filtered.get('photos_total') != stored.get('photos_total')
             or filtered.get('photos') != stored.get('photos')
+            or filtered.get('timeline') != stored.get('timeline')
         ):
             return persist(_reports_verification._verify_report(filtered, place))
         return runtime.annotate(filtered)

@@ -6,6 +6,7 @@ import infrastructure.osint.providers.wikimapia as _providers_wikimapia
 import infrastructure.osint.reports.assessment as _reports_assessment
 import infrastructure.osint.reports.diagnostics as _reports_diagnostics
 import infrastructure.osint.reports.facts as _reports_facts
+from infrastructure.osint.reports.timeline import place_timeline
 import infrastructure.osint.search.queries as _search_queries
 import infrastructure.osint.sources.filtering as _sources_filtering
 import infrastructure.osint.sources.identity as _sources_identity
@@ -212,6 +213,7 @@ def _verify_report(payload: dict, place: dict) -> dict:
     report['confirmed_items'] = accepted
     report['confirmed_total'] = len(accepted)
     report['place_facts'] = _reports_facts.place_facts(place, accepted)
+    report['timeline'] = place_timeline(accepted)
     accepted_keys = {_sources_identity.source_key(item.get('url')) for item in accepted}
     related = []
     for item in report.get('related_sources') or []:

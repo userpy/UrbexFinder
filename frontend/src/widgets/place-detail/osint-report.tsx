@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   FileSearch,
+  History,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { StoredImage } from "./stored-image";
+import { PlaceTimeline, type TimelineEvent } from "./timeline";
 import { apiStream } from "@/shared/api";
 
 export type OsintItem = {
@@ -108,6 +110,7 @@ export type OsintReport = {
   };
   assessment?: OsintAssessment;
   place_facts?: OsintPlaceFacts;
+  timeline?: TimelineEvent[];
   cached?: boolean;
   updated_at?: string | null;
   partial?: boolean;
@@ -120,7 +123,7 @@ const CONDITION_LEVELS = [
   { id: "demolished", label: "Снесён" },
 ] as const;
 
-type TabId = "sources" | "photos";
+type TabId = "sources" | "photos" | "timeline";
 type MediaKind = "photo" | "video";
 type SourceKind =
   | "vk"
@@ -497,23 +500,25 @@ const SOURCE_LABELS: Record<SourceKind, string> = {
   web: "Web",
 };
 
-export function OsintReportTrigger({ placeId, onUpdated }: { placeId: number; onUpdated?: () => void }) {
+export function OsintReportTrigger({ placeId, onUpdated, initialTab = "sources", label }: {
+  placeId: number; onUpdated?: () => void; initialTab?: TabId; label?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
         className="osint-trigger"
-        aria-label="Подробный отчёт"
-        title="Подробный отчёт"
+        aria-label={label ?? "Подробный отчёт"}
+        title={label ?? "Подробный отчёт"}
         onClick={() => setOpen(true)}
       >
         <FileSearch size={14} aria-hidden="true" />
-        Отчёт
+        {label ?? "Отчёт"}
       </button>
       {open &&
         createPortal(
-          <OsintReportDialog key={placeId} placeId={placeId} onClose={(updated) => {
+          <OsintReportDialog key={placeId} placeId={placeId} initialTab={initialTab} onClose={(updated) => {
             setOpen(false);
             if (updated) onUpdated?.();
           }} />,
@@ -569,9 +574,11 @@ function LevelMeter({
 function OsintReportDialog({
   placeId,
   onClose,
+  initialTab,
 }: {
   placeId: number;
   onClose: (updated: boolean) => void;
+  initialTab: TabId;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const reportUpdated = useRef(false);
@@ -583,7 +590,7 @@ function OsintReportDialog({
   const [phase, setPhase] = useState("search");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const [tab, setTab] = useState<TabId>("sources");
+  const [tab, setTab] = useState<TabId>(initialTab);
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(new Set());
   function refreshReport() {
     setBusy(true);
@@ -644,7 +651,7 @@ function OsintReportDialog({
       .map((photo) => photo.source_url),
   ));
 
-  const verificationRows = report?.verification?.[tab === "sources" ? "sources" : "photos"] ?? [];
+  const verificationRows = tab === "timeline" ? [] : report?.verification?.[tab] ?? [];
   const withheld = verificationRows.filter((row) => row.status !== "accepted");
 
   return (
@@ -822,6 +829,17 @@ function OsintReportDialog({
                 Фото и Видео
                 <span>{photos.length}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "timeline"}
+                className={tab === "timeline" ? "is-active" : undefined}
+                onClick={() => setTab("timeline")}
+              >
+                <History size={14} aria-hidden="true" />
+                История
+                <span>{report.timeline?.length ?? 0}</span>
+              </button>
             </div>
             {report.verification?.location && (
               <p className="osint-verification-reason" role="status">
@@ -860,7 +878,9 @@ function OsintReportDialog({
                 </ul>
               </div>
             )}
-            {tab === "sources" ? (
+            {tab === "timeline" ? (
+              <PlaceTimeline events={report.timeline ?? []} />
+            ) : tab === "sources" ? (
               report.items.length === 0 ? (
                 <p className="muted">Подтверждённые источники об этом объекте не найдены.</p>
               ) : (

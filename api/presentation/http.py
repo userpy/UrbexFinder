@@ -176,6 +176,12 @@ async def osint_report(
     return await run_in_threadpool(request.app.state.osint_report, place, refresh=refresh)
 
 
+@router.get('/places/{id}/timeline')
+async def place_timeline(id: int, request: Request, ctx: Ctx):
+    place = await ctx[0].places.place(id, ctx[2])
+    return await run_in_threadpool(request.app.state.place_timeline, place)
+
+
 @router.get('/places/{id}/source-photos')
 async def source_photos(id: int, request: Request, ctx: Ctx):
     place = await ctx[0].places.place(id, ctx[2])

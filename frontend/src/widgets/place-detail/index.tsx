@@ -3,6 +3,7 @@ import { DeleteReview } from "./delete-review";
 export { DeleteReview } from "./delete-review";
 import { ReportDialog } from "./report-dialog";
 import { OsintReportTrigger } from "./osint-report";
+import { PlaceHistory } from "./history";
 import { PlaceDescription } from "./description";
 import { PlaceRating } from "./rating";
 import { PhotoGallery, SourceImage, sourcePhotoLabel, type SourcePhoto } from "./gallery";
@@ -456,6 +457,8 @@ export function PlaceDetail({
           <h3>Об объекте</h3>
           <PlaceDescription description={place.description} />
         </section>
+        <PlaceHistory key={place.id} placeId={place.id} revision={galleryRevision}
+          onUpdated={() => setGalleryRevision((value) => value + 1)} />
         {expanded && reviewTotal > 0 && (
           <section>
             <h3>

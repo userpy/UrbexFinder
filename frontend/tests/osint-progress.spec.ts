@@ -88,6 +88,24 @@ test("sources appear before photos arrive", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Обновить отчёт" })).toBeVisible();
 });
 
+test("history arrives with sources and remains visible if report refresh fails", async ({ page }) => {
+  const timeline = [{
+    id: "opened", date: "1960", date_start: "1960-01-01", date_end: "1960-12-31",
+    precision: "year", approximate: false, kind: "opening", title: "Открытие",
+    excerpt: "В 1960 году лагерь открыли.", sources: [{ url: "https://example.org/history", title: "История лагеря" }],
+  }];
+  await emit(page, { type: "report", phase: "sources", report: { ...report(), timeline } });
+  const dialog = page.getByRole("dialog", { name: "Подробный отчёт" });
+  await dialog.getByRole("tab", { name: /История/ }).click();
+  await expect(dialog.getByText("В 1960 году лагерь открыли.")).toBeVisible();
+  await emit(page, { type: "complete", report: { ...report(), timeline } });
+  await dialog.getByRole("button", { name: "Обновить отчёт" }).click();
+  await expect.poll(() => page.evaluate(() => window.reportStream.requests)).toBe(2);
+  await emit(page, { type: "error", detail: "Поиск временно недоступен" });
+  await expect(dialog.getByRole("alert")).toContainText("Поиск временно недоступен");
+  await expect(dialog.getByText("В 1960 году лагерь открыли.")).toBeVisible();
+});
+
 test("place aliases and organization claims link to their evidence", async ({ page }) => {
   const data = {
     ...report(),

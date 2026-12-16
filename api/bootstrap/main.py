@@ -5,6 +5,7 @@ from infrastructure.search.elasticsearch import ElasticSearch
 from infrastructure.integrations.geocoding import reverse_address, check_description_region
 from infrastructure.osint.service import get_or_build_osint_report, load_osint_report
 from infrastructure.osint.report_runtime import report_events
+from infrastructure.osint.reports.verification import _refilter_report
 from infrastructure.osint.photos.source_gallery import source_photos
 from infrastructure.storage.source_gallery_cache import SourceGalleryCache
 from infrastructure.osint.providers.wikimapia import gallery_source_links
@@ -101,6 +102,13 @@ def create_app(config=None, storage=None):
 
     app.state.osint_report = osint_report
     app.state.osint_report_events = osint_report_events
+    def saved_timeline(place):
+        stored = load_osint_report(app.state.engine, place['id'])
+        events = _refilter_report(stored, place)['timeline'] if stored is not None else []
+        return {'items': events, 'total': len(events), 'has_report': stored is not None,
+                'partial': bool((stored or {}).get('partial'))}
+
+    app.state.place_timeline = saved_timeline
     app.state.search = ElasticSearch(config, app.state.engine)
     app.state.storage = storage or S3Storage(config)
     app.state.external_images = ExternalImages(app.state.storage)
