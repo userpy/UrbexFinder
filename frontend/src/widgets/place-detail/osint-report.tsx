@@ -746,14 +746,51 @@ function OsintReportDialog({
                 />
               </section>
             )}
+            <div className="osint-tabs" role="tablist" aria-label="Разделы отчёта">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "sources"}
+                className={tab === "sources" ? "is-active" : undefined}
+                onClick={() => setTab("sources")}
+              >
+                <FileSearch size={14} aria-hidden="true" />
+                Источники
+                <span>{report.total}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "photos"}
+                className={tab === "photos" ? "is-active" : undefined}
+                onClick={() => setTab("photos")}
+              >
+                <Images size={14} aria-hidden="true" />
+                Фото и Видео
+                <span>{photos.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "timeline"}
+                className={tab === "timeline" ? "is-active" : undefined}
+                onClick={() => setTab("timeline")}
+              >
+                <History size={14} aria-hidden="true" />
+                История
+                <span>{report.timeline?.length ?? 0}</span>
+              </button>
+            </div>
+            {report.verification?.location && (
+              <p className="osint-verification-reason" role="status">
+                {report.verification.location.reason}
+                {report.verification.location.coordinate_region && ` (${report.verification.location.coordinate_region})`}
+              </p>
+            )}
             {report.place_facts && (
-              <details className="osint-place-facts">
+              <details className="osint-verification osint-place-facts">
                 <summary>
-                  <span>Названия/организации</span>
-                  <span className="osint-place-fact-counts" aria-label="Количество найденных сведений">
-                    <span title="Названия">{report.place_facts.alternate_names.length}</span>
-                    <span title="Организации">{report.place_facts.organizations.length}</span>
-                  </span>
+                  <span>Названия/организации</span>: {report.place_facts.alternate_names.length + report.place_facts.organizations.length}
                 </summary>
                 <div className="osint-place-fact-content">
                   <div>
@@ -805,47 +842,6 @@ function OsintReportDialog({
                   </div>
                 </div>
               </details>
-            )}
-            <div className="osint-tabs" role="tablist" aria-label="Разделы отчёта">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "sources"}
-                className={tab === "sources" ? "is-active" : undefined}
-                onClick={() => setTab("sources")}
-              >
-                <FileSearch size={14} aria-hidden="true" />
-                Источники
-                <span>{report.total}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "photos"}
-                className={tab === "photos" ? "is-active" : undefined}
-                onClick={() => setTab("photos")}
-              >
-                <Images size={14} aria-hidden="true" />
-                Фото и Видео
-                <span>{photos.length}</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "timeline"}
-                className={tab === "timeline" ? "is-active" : undefined}
-                onClick={() => setTab("timeline")}
-              >
-                <History size={14} aria-hidden="true" />
-                История
-                <span>{report.timeline?.length ?? 0}</span>
-              </button>
-            </div>
-            {report.verification?.location && (
-              <p className="osint-verification-reason" role="status">
-                {report.verification.location.reason}
-                {report.verification.location.coordinate_region && ` (${report.verification.location.coordinate_region})`}
-              </p>
             )}
             {withheld.length > 0 && (
               <details className="osint-verification">
