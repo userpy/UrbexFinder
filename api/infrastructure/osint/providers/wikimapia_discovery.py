@@ -162,6 +162,8 @@ def _map_gallery(place, rows):
             # do not route them through legacy name_coordinates exemptions.
             method = ('name_footprint' if distance(coordinates(place), coordinates(primary)) > 100
                       else 'name_coordinates')
+            if verify_source(place, {'url': row['url'], 'page_identity': primary}).evidence == ('type', 'footprint'):
+                method = 'type_footprint'
             photos.append(dict(photo, page_identity=primary, match_method=method))
         # Only independently matched map metadata grants a reference here.
         # The normal verifier still rejects conflicting types/addresses.

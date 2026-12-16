@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v27. Shared source and photo identity verification.
+v28. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -21,7 +21,7 @@ import re
 from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
 from infrastructure.osint.providers.wikimapia_geometry import contains_point, polygon_points
 
-VERSION = 27
+VERSION = 28
 
 # Names common to many sites must not be accepted without a precise cue.
 _COMMON_NAMES = set("""
@@ -384,6 +384,17 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
 
     cues = name_cues(place_name)
     same_name = words_present(cues, title)
+    # An unnamed pool has no distinctive name cues after removing its type.
+    # The broad "sport" category cannot distinguish a pool from a stadium.
+    # Require the literal object type in both titles and the same building's
+    # outline around the card point, with a close independently read centre.
+    if (not cues and not re.search(r'\d', place_name)
+            and re.search(r'\bбассейн\b', normalized(place_name))
+            and re.search(r'\bбассейн\b', normalized(title))
+            and source_types == {'sport'} and metres is not None and metres <= 30
+            and wikimapia_footprint_contains(a, primary, key)):
+        return Decision("accepted", ("Совпал тип бассейна; точка находится внутри его здания Wikimapia",),
+                        ("type", "footprint"))
     if (compatible and cues and same_name
             and wikimapia_footprint_contains(a, primary, key)):
         return Decision("accepted", ("Совпали название и тип; точка находится внутри контура объекта Wikimapia",),

@@ -6,7 +6,7 @@ from domain.rules import DomainError
 import infrastructure.osint.providers.wikimapia_discovery as discovery
 from infrastructure.osint.photos.source_gallery import source_photos
 from infrastructure.osint.providers.wikimapia_map import _parse_tile
-from test_wikimapia_map import OGONEK_POINT, OGONEK_TILE
+from test_wikimapia_map import OGONEK_POINT, OGONEK_TILE, POOL_POINT, POOL_TILE
 
 
 PLACE = {
@@ -380,3 +380,58 @@ def test_other_town_types_or_names_do_not_match_camp(title):
     identity = dict(url=URL, source_key=discovery.source_key(URL), title=title,
                     latitude=56.4388737, longitude=35.5611132)
     assert not discovery._map_name_matches(place, identity)
+
+
+POOL = {
+    'id': 174, 'name': 'Заброшенный бассейн',
+    'latitude': POOL_POINT[0], 'longitude': POOL_POINT[1],
+    'category': 'Заброшенные усадьбы,дома отдыха,санатории',
+    'full_address': 'Голубое, городской округ Солнечногорск, Московская область',
+}
+
+
+def test_unnamed_pool_gallery_matches_building_outline_and_survives_report_recheck(monkeypatch):
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    row = _parse_tile(POOL_TILE, POOL_POINT)[0]
+    # HTML has title/coordinates but only the map supplies the building outline.
+    identity = {k: v for k, v in row.items() if k not in {'url', 'distance', 'wikimapia_geometry'}}
+    identity['title'] = 'Крытый плавательный бассейн (Голубое)'
+    image = photo(row['url'], **identity)
+    monkeypatch.setattr(discovery, 'nearby_places', lambda p: [row])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *a: [image])
+    monkeypatch.setattr(discovery, '_search', lambda *a: pytest.fail('Map identified the building'))
+    original = deepcopy(POOL)
+    photos = source_photos(POOL, search_url='http://search')
+    assert len(photos) == 1
+    assert photos[0]['page_identity']['wikimapia_geometry'] == row['wikimapia_geometry']
+    assert photos[0]['match_method'] == 'type_footprint'
+    report = {'photos': photos}
+    for _ in range(3):
+        report = _refilter_report(report, POOL)
+        assert report['photos'] == photos
+    assert POOL == original
+
+
+@pytest.mark.parametrize('changes', [
+    {'title': 'Стадион'}, {'title': 'Спортивный комплекс'},
+    {'title': 'Насосная бассейна'}, {'title': 'Жилой комплекс «Бассейн»'},
+    {'latitude': 55.983}, {'latitude': None},
+    {'wikimapia_geometry': None},
+    {'wikimapia_geometry': {'source_key': 'wikimapia.org:999',
+                            'polygon': [[37, 55], [38, 55], [38, 56], [37, 56]]}},
+    {'address': 'Голубое, Тульская область'},
+])
+def test_unnamed_pool_requires_same_building_evidence(changes):
+    row = dict(_parse_tile(POOL_TILE, POOL_POINT)[0], **changes)
+    assert not discovery._map_name_matches(POOL, row)
+
+
+@pytest.mark.parametrize('changes', [
+    {'name': 'Бассейн «Дельфин»'},
+    {'name': 'Бассейн № 2'},
+    {'latitude': 55.9815, 'longitude': 37.1156},  # Nearby, outside the building.
+])
+def test_pool_footprint_cannot_replace_a_distinctive_name_or_containment(changes):
+    row = _parse_tile(POOL_TILE, POOL_POINT)[0]
+    assert not discovery._map_name_matches(dict(POOL, **changes), row)

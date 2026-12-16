@@ -5,7 +5,8 @@ from domain.rules import DomainError
 import infrastructure.osint.providers.wikimapia_map as maps
 
 POINT = (56.145, 37.4074)
-PATH = '/z1/itiles/030/231/010/122/3.xy'
+PATH = '/z1/itiles/030/231/010/122/312.xy'
+NEIGHBOR_PATH = '/z1/itiles/030/231/010/122/330.xy'
 TILE = ('0302310101223|0|7\n'
         '123|100|374065000,374075000,561445000,561455000|14|516|'
         '!Узел связи\x1f Communication centre|1|polygon\n'
@@ -23,13 +24,37 @@ OGONEK_TILE = (
     '\n'
 )
 
+POOL_POINT = (55.981474, 37.116084)
+POOL_TILE = (
+    '030231010031001|0|7\n'
+    '24748355|384|371158691,371163443,559812901,559816946|13|81168,46533,46534,624|'
+    '!Крытый плавательный бассейн|1|'
+    'y|jxeAofzwiBuRKInDsCAAtAwC?AlDvB??tBtC@InFdSH\n'
+)
+
+
+def test_building_detail_finds_goluboye_pool_missing_from_coarse_tile(monkeypatch):
+    calls = []
+
+    def fetch(path):
+        calls.append(path)
+        if path == '/z1/itiles/030/231/010/031/001.xy':
+            return POOL_TILE.encode()
+        return b'0302310100310|0|7\n'
+
+    monkeypatch.setattr(maps, '_fetch_tile', fetch)
+    rows = maps.nearby_places(dict(zip(('latitude', 'longitude'), POOL_POINT)))
+    assert [row['source_key'] for row in rows] == ['wikimapia.org:24748355']
+    assert rows[0]['distance'] < 3
+    assert len(calls) <= 4
+
 
 def mock_transport(monkeypatch, respond):
     monkeypatch.setattr(httpx, 'HTTPTransport', lambda **kwargs: httpx.MockTransport(respond))
 
 
 def test_tile_address_and_nearby_primary_metadata():
-    assert maps._tile_paths(*POINT) == [PATH]
+    assert maps._tile_paths(*POINT) == [PATH, NEIGHBOR_PATH]
     rows = maps._parse_tile(TILE, POINT)
     assert len(rows) == 1
     assert rows[0]['source_key'] == 'wikimapia.org:123'
@@ -116,7 +141,9 @@ def test_map_follows_parent_tile_redirect_without_leaving_site(monkeypatch):
     mock_transport(monkeypatch, respond)
     rows = maps.nearby_places(dict(zip(('latitude', 'longitude'), POINT)))
     assert len(rows) == 1
-    assert calls == ['https://wikimapia.org' + PATH, 'https://wikimapia.org/z1/itiles/030/231/010/122.xy']
+    assert calls == ['https://wikimapia.org' + PATH,
+                     'https://wikimapia.org/z1/itiles/030/231/010/122.xy',
+                     'https://wikimapia.org' + NEIGHBOR_PATH]
 
 
 @pytest.mark.parametrize('target', [
@@ -132,7 +159,9 @@ def test_map_rejects_redirects_outside_public_tile_endpoint(monkeypatch, target)
     mock_transport(monkeypatch, respond)
     with pytest.raises(DomainError):
         maps.nearby_places(dict(zip(('latitude', 'longitude'), POINT)))
-    assert len(calls) == 1
+    assert [str(request.url) for request in calls] == [
+        'https://wikimapia.org' + PATH, 'https://wikimapia.org' + NEIGHBOR_PATH,
+    ]
 
 
 @pytest.mark.parametrize('body', ['x' * 1_000_001, '<html>unavailable</html>'])

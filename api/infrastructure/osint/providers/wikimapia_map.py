@@ -19,7 +19,9 @@ _PATH = re.compile(r'/z1/itiles/(?:[0-3]{3}/)*[0-3]{1,3}\.xy')
 
 
 def _tile_paths(latitude, longitude):
-    depth = 12
+    # Coarser tiles omit small buildings (e.g. a pool within a holiday resort).
+    # Request building detail; sparse areas can still redirect to parent tiles.
+    depth = 14
     paths = set()
     dy = 100 / 111320
     dx = dy / max(cos(radians(latitude)), 0.001)
