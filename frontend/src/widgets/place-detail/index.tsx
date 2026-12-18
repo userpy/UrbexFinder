@@ -458,9 +458,7 @@ export function PlaceDetail({
           <h3>Об объекте</h3>
           <PlaceDescription description={place.description} />
         </section>
-        <PlaceHistory key={place.id} placeId={place.id} revision={galleryRevision}
-          showReportTrigger={expanded}
-          onUpdated={() => setGalleryRevision((value) => value + 1)} />
+        <PlaceHistory key={place.id} placeId={place.id} revision={galleryRevision} />
         {expanded && reviewTotal > 0 && (
           <section>
             <h3>

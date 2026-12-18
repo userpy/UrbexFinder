@@ -1,16 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/shared/api";
-import { OsintReportTrigger } from "./osint-report";
 import { PlaceTimeline, type TimelineEvent } from "./timeline";
 
 type History = { items: TimelineEvent[]; has_report: boolean; partial?: boolean };
 
-export function PlaceHistory({ placeId, revision, showReportTrigger, onUpdated }: {
+export function PlaceHistory({ placeId, revision }: {
   placeId: number;
   revision: number;
-  showReportTrigger: boolean;
-  onUpdated: () => void;
 }) {
   const [history, setHistory] = useState<History | null>(null);
   const [error, setError] = useState("");
@@ -34,9 +31,6 @@ export function PlaceHistory({ placeId, revision, showReportTrigger, onUpdated }
     <section className="place-history" aria-label="История места">
       <div className="place-history-heading">
         <h3>История места</h3>
-        {showReportTrigger && (
-          <OsintReportTrigger placeId={placeId} initialTab="timeline" label="Загрузить из отчёта" onUpdated={onUpdated} />
-        )}
       </div>
       {error && (
         <div className="place-history-error">

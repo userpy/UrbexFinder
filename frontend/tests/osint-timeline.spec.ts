@@ -47,8 +47,9 @@ test("saved history appears on the card without running a report and stays reada
   expect(reportRequests).toBe(0);
   await history.scrollIntoViewIfNeeded();
   expect(await history.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await history.getByRole("button", { name: "Загрузить из отчёта" }).click();
+  await page.getByRole("button", { name: "Подробный отчёт", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Подробный отчёт" });
+  await dialog.getByRole("tab", { name: /История/ }).click();
   await expect(dialog.getByRole("tab", { name: /История/ })).toHaveAttribute("aria-selected", "true");
   await expect(dialog.locator("time")).toHaveText(["1958", "В начале 1990-х"]);
   await page.screenshot({ path: "/tmp/urbex-timeline-mobile.png", fullPage: true });
@@ -66,8 +67,9 @@ test("building a report adds history to the card and another place does not inhe
   await page.goto("/?place=42");
   const history = page.getByRole("region", { name: "История места" });
   await expect(history.getByText("Загрузите подробный отчёт, чтобы собрать события из истории места.")).toBeVisible();
-  await history.getByRole("button", { name: "Загрузить из отчёта" }).click();
+  await page.getByRole("button", { name: "Подробный отчёт", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Подробный отчёт" });
+  await dialog.getByRole("tab", { name: /История/ }).click();
   await expect(dialog.getByText("Лагерь построен в 1958 году.")).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть отчёт" }).click();
   await expect(history.locator("time")).toHaveCount(2);
