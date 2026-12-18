@@ -1,6 +1,6 @@
 "use client";
 import { CategoryIconPicker } from "./category-icon-picker";
-import { KmlImport } from "./kml-import";
+import { CatalogImport } from "./kml-import";
 import { DeleteReview, PlaceDetail } from "@/widgets/place-detail";
 import { DeletePlaceDialog } from "./delete-place-dialog";
 import { DeleteCategoryDialog } from "./delete-category-dialog";
@@ -36,7 +36,7 @@ const labels: Record<string, string> = {
   queue: "Очередь мест",
   photos: "Фотографии",
   places: "Все места",
-  import: "Импорт KML",
+  import: "Импорт мест",
   users: "Пользователи",
   reviews: "Отзывы",
   reports: "Жалобы",
@@ -243,7 +243,7 @@ export function AdminView() {
             {error}
           </p>
         )}
-        {tab === "import" ? <KmlImport onBusyChange={setImportBusy} /> : tab === "overview" ? (
+        {tab === "import" ? <CatalogImport onBusyChange={setImportBusy} /> : tab === "overview" ? (
           <>
             <p className="muted">Заявки, ожидающие решения</p>
             <div className="stat-grid">

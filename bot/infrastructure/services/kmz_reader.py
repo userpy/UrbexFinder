@@ -1,5 +1,5 @@
 import asyncio
-import zipfile
+from urbex_shared.catalog_files import read_kmz
 import xml.etree.ElementTree as ET
 
 from infrastructure.db.PgDb import AsyncDatabase
@@ -89,13 +89,4 @@ class KmzReader:
             await placemark.save_to_db(self.db)
 
     def _read_kmz_sync(self):
-        with zipfile.ZipFile(self.file_path, 'r') as kmz:
-            kml_files = [n for n in kmz.namelist() if n.endswith('.kml')]
-            if not kml_files:
-                raise ValueError("KML файл не найден")
-
-            kml_filename = 'doc.kml' if 'doc.kml' in kml_files else kml_files[0]
-
-            with kmz.open(kml_filename) as kml_file:
-                root = ET.parse(kml_file).getroot()
-        return root
+        return ET.fromstring(read_kmz(self.file_path))

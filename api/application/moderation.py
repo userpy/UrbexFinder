@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from domain.rules import DomainError, can_read, moderation_decision
 from asyncio import to_thread
 from .kml import parse_kml
+from .catalog_import import parse_catalog
 
 
 class ModerationService:
@@ -23,6 +24,23 @@ class ModerationService:
                       unsupported=parsed['unsupported'])
         import json
         await self.repo.audit(actor.id, 'places.import_kml', f'categories:{category_id}',
+                              json.dumps(result, ensure_ascii=False))
+        return result
+
+    async def import_catalog(self, actor, format, data):
+        actor.require('moderator', 'admin')
+        parsed = await to_thread(parse_catalog, data, format)
+        categories = await self.repo.resolve_import_categories(
+            sorted({point['category'] for point in parsed['points']})
+        )
+        values = [dict(point, category_id=categories[point['category']]['id'],
+                       author_id=actor.id, status='published') for point in parsed['points']]
+        imported = await self.repo.import_places(values)
+        result = dict(total=parsed['total'], imported=imported, duplicates=len(values) - imported,
+                      invalid=parsed['invalid'], unsupported=parsed['unsupported'],
+                      categories=len(categories))
+        import json
+        await self.repo.audit(actor.id, f'places.import_{format}', 'places',
                               json.dumps(result, ensure_ascii=False))
         return result
 

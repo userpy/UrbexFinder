@@ -410,6 +410,7 @@ export function PlaceDetail({
         )}
         {user ? (
           <Button
+            className="place-itinerary-button"
             variant="outline"
             disabled={busy}
             onClick={async () => {
@@ -458,6 +459,7 @@ export function PlaceDetail({
           <PlaceDescription description={place.description} />
         </section>
         <PlaceHistory key={place.id} placeId={place.id} revision={galleryRevision}
+          showReportTrigger={expanded}
           onUpdated={() => setGalleryRevision((value) => value + 1)} />
         {expanded && reviewTotal > 0 && (
           <section>

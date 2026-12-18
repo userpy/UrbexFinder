@@ -6,9 +6,10 @@ import { PlaceTimeline, type TimelineEvent } from "./timeline";
 
 type History = { items: TimelineEvent[]; has_report: boolean; partial?: boolean };
 
-export function PlaceHistory({ placeId, revision, onUpdated }: {
+export function PlaceHistory({ placeId, revision, showReportTrigger, onUpdated }: {
   placeId: number;
   revision: number;
+  showReportTrigger: boolean;
   onUpdated: () => void;
 }) {
   const [history, setHistory] = useState<History | null>(null);
@@ -33,7 +34,9 @@ export function PlaceHistory({ placeId, revision, onUpdated }: {
     <section className="place-history" aria-label="История места">
       <div className="place-history-heading">
         <h3>История места</h3>
-        <OsintReportTrigger placeId={placeId} initialTab="timeline" label="Загрузить из отчёта" onUpdated={onUpdated} />
+        {showReportTrigger && (
+          <OsintReportTrigger placeId={placeId} initialTab="timeline" label="Загрузить из отчёта" onUpdated={onUpdated} />
+        )}
       </div>
       {error && (
         <div className="place-history-error">

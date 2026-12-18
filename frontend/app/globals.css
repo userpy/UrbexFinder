@@ -489,6 +489,12 @@ body {
   .header { height: 48px; }
   .header nav { margin-right: 144px; }
   .place-fullscreen .detail-top .detail-expand { margin-right: 144px; }
+  .place-fullscreen .place-itinerary-button {
+    width: auto;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 6px 12px;
+  }
   .explorer {
     height: calc(100dvh - 48px - var(--app-safe-area-top));
   }
@@ -498,6 +504,12 @@ body {
   .catalog .place-row { padding-bottom: 0; }
   .app-shell { background: var(--background); }
 }
+
+.kml-file-field { min-width: 0; margin-bottom: 16px; }
+.kml-file-field > label { margin-bottom: 7px; }
+.kml-file-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; }
+.kml-file-picker .kml-file-button { width: 220px; max-width: 100%; min-height: 42px; margin: 0; flex-shrink: 0; }
+.kml-file-name { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
 
 .shared-route-page { max-width: 850px; }
 .shared-route-caption { color: var(--muted); font-size: 12px; }

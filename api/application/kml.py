@@ -29,7 +29,7 @@ class KmlTreeBuilder(ET.TreeBuilder):
         return super().end(tag)
 
 
-def parse_kml(data: bytes) -> dict:
+def parse_kml(data: bytes, *, with_categories=False) -> dict:
     if len(data) > MAX_KML_BYTES:
         raise DomainError('Размер KML не должен превышать 10 МБ', 413)
     try:
@@ -43,6 +43,16 @@ def parse_kml(data: bytes) -> dict:
     placemarks = list(root.iter(namespace + 'Placemark'))
     if len(placemarks) > MAX_KML_PLACEMARKS:
         raise DomainError('В одном KML допускается не более 5000 меток')
+    categories = {}
+    if with_categories:
+        def collect_categories(element, category='Другое'):
+            if element.tag == namespace + 'Folder':
+                category = (element.findtext(namespace + 'name') or '').strip() or category
+            if element.tag == namespace + 'Placemark':
+                categories[element] = category
+            for child in element:
+                collect_categories(child, category)
+        collect_categories(root)
     points = []
     unsupported = invalid = 0
     for placemark in placemarks:
@@ -77,6 +87,11 @@ def parse_kml(data: bytes) -> dict:
                 latitude=latitude.quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP),
                 longitude=longitude.quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP),
             ))
+            if with_categories:
+                category = categories[placemark]
+                if len(category) > 100:
+                    raise DomainError('Название категории в KMZ не должно превышать 100 символов')
+                points[-1]['category'] = category
         except (ValueError, InvalidOperation):
             invalid += 1
     if not points:

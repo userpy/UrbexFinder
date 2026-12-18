@@ -20,7 +20,7 @@ async function setup(page: Page, role: string) {
 for (const role of ["admin", "moderator"]) {
   test(`${role} can import KML into a category from a later page`, async ({ page }) => {
     await setup(page, role);
-    await page.getByRole("button", { name: "Импорт KML", exact: true }).click();
+    await page.getByRole("button", { name: "Импорт мест", exact: true }).click();
     const submit = page.getByRole("button", { name: "Загрузить и опубликовать" });
     await expect(submit).toBeDisabled();
     await page.getByRole("button", { name: /Категория для загружаемых мест/ }).click();
@@ -39,7 +39,7 @@ for (const role of ["admin", "moderator"]) {
       await route.fulfill({ json: { imported: 1, total: 2, duplicates: 1, invalid: 0, unsupported: 0 } });
     });
     await submit.click();
-    await expect(page.getByRole("status")).toContainText("Добавлено мест: 1 из 2 меток");
+    await expect(page.getByRole("status")).toContainText("Добавлено мест: 1 из 2.");
     await expect(submit).toBeDisabled();
   });
 }
@@ -47,12 +47,12 @@ for (const role of ["admin", "moderator"]) {
 test("ordinary users cannot access the import form", async ({ page }) => {
   await setup(page, "user");
   await expect(page.getByRole("heading", { name: "Доступ ограничен" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Импорт KML", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Импорт мест", exact: true })).toHaveCount(0);
 });
 
 test("failed upload keeps file and category available for retry", async ({ page }) => {
   await setup(page, "moderator");
-  await page.getByRole("button", { name: "Импорт KML", exact: true }).click();
+  await page.getByRole("button", { name: "Импорт мест", exact: true }).click();
   await page.getByRole("button", { name: /Категория для загружаемых мест/ }).click();
   await page.getByRole("option", { name: "Архитектура" }).click();
   await page.getByLabel("Файл KML").setInputFiles({ name: "broken.kml", mimeType: "text/xml", buffer: Buffer.from("<kml>") });
@@ -61,7 +61,63 @@ test("failed upload keeps file and category available for retry", async ({ page 
   }));
   const submit = page.getByRole("button", { name: "Загрузить и опубликовать" });
   await submit.click();
-  await expect(page.getByRole("alert")).toHaveText("Не удалось прочитать KML: некорректный XML");
+  await expect(page.locator("form").getByRole("alert")).toHaveText("Не удалось прочитать KML: некорректный XML");
   await expect(submit).toBeEnabled();
   await expect(page.getByRole("button", { name: "Все места", exact: true })).toBeEnabled();
+});
+
+for (const format of ["csv", "kmz"]) {
+  test(`${format} imports embedded categories without choosing one manually`, async ({ page }) => {
+    await setup(page, "moderator");
+    await page.getByRole("button", { name: "Импорт мест", exact: true }).click();
+    await page.getByLabel("Формат файла").selectOption(format);
+    await expect(page.getByRole("button", { name: /Категория для загружаемых мест/ })).toHaveCount(0);
+    const fileInput = page.getByLabel(`Файл ${format.toUpperCase()}`, { exact: true });
+    await expect(fileInput).toHaveAttribute("accept", new RegExp(`\\.${format}`));
+    const chooserPromise = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Выбрать файл", exact: true }).click();
+    const chooser = await chooserPromise;
+    await chooser.setFiles({ name: `places.${format}`, mimeType: "application/octet-stream", buffer: Buffer.from("fixture") });
+    await expect(page.getByText(`places.${format}`, { exact: true })).toBeVisible();
+    let releaseUpload!: () => void;
+    const pending = new Promise<void>((resolve) => { releaseUpload = resolve; });
+    await page.route("**/api/categories*", (route) => route.fulfill({ json: {
+      items: [{ id: 3, name: "Категория из файла", icon: "industry" }], total: 1,
+    } }));
+    await page.route(`**/api/admin/places/import-${format}`, async (route) => {
+      expect(route.request().postData()).not.toContain('name="category_id"');
+      expect(route.request().postData()).toContain(`filename="places.${format}"`);
+      await pending;
+      await route.fulfill({ json: { imported: 2, total: 3, duplicates: 1, invalid: 0, unsupported: 0, categories: 2 } });
+    });
+    await page.getByRole("button", { name: "Загрузить и опубликовать" }).click();
+    try {
+      await expect(page.getByLabel("Формат файла")).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Выбрать файл" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Все места", exact: true })).toBeDisabled();
+    } finally {
+      releaseUpload();
+    }
+    await expect(page.getByRole("status")).toContainText("Добавлено мест: 2 из 3.");
+    await expect(page.getByRole("status")).toContainText("Категорий в файле: 2.");
+    await expect(page.getByText("Файл не выбран", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Загрузить и опубликовать" })).toBeDisabled();
+    await page.getByLabel("Формат файла").selectOption("kml");
+    await page.getByRole("button", { name: /Категория для загружаемых мест/ }).click();
+    await expect(page.getByRole("option", { name: "Категория из файла" })).toBeVisible();
+  });
+}
+
+test("switching formats clears the file and restores KML category selection", async ({ page }) => {
+  await setup(page, "admin");
+  await page.getByRole("button", { name: "Импорт мест", exact: true }).click();
+  await page.getByLabel("Формат файла").selectOption("csv");
+  await page.getByLabel("Файл CSV", { exact: true }).setInputFiles({
+    name: "places.csv", mimeType: "text/csv", buffer: Buffer.from("name,lat,lon\nБашня,55,37"),
+  });
+  await expect(page.getByRole("button", { name: "Загрузить и опубликовать" })).toBeEnabled();
+  await page.getByLabel("Формат файла").selectOption("kml");
+  await expect(page.getByRole("button", { name: /Категория для загружаемых мест/ })).toBeVisible();
+  await expect(page.getByText("Файл не выбран", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Загрузить и опубликовать" })).toBeDisabled();
 });

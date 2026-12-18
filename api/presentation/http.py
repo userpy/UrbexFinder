@@ -277,6 +277,16 @@ async def import_kml(file: UploadFile, category_id: Annotated[int, Form(gt=0)], 
     return await ctx[0].moderation.import_kml(actor, category_id, data)
 
 
+@router.post('/admin/places/import-{format}')
+async def import_catalog(format: Literal['csv', 'kmz'], file: UploadFile, ctx: Ctx):
+    actor = signed(ctx)
+    actor.require('moderator', 'admin')
+    if not (file.filename or '').lower().endswith('.' + format):
+        raise DomainError(f'Выберите файл с расширением .{format}')
+    data = await file.read(MAX_KML_BYTES + 1)
+    return await ctx[0].moderation.import_catalog(actor, format, data)
+
+
 @router.put('/admin/categories/{id}')
 async def edit_category(id: int, data: CategoryInput, ctx: Ctx):
     return await ctx[0].moderation.category(signed(ctx), data.model_dump(), id)

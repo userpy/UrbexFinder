@@ -4,7 +4,7 @@ from decimal import Decimal
 import json
 from sqlalchemy.ext.asyncio import async_object_session
 from sqlalchemy import select, func, delete, text, Numeric, bindparam, Integer, case, or_, insert, tuple_
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, insert as pg_insert
 from domain.rules import DomainError
 from infrastructure.db.locations import component_filter, resolve_locations
 from infrastructure.db.models import MODELS, Place, Favorite, Category, Itinerary
@@ -79,7 +79,7 @@ class SqlRepository:
         return await serialize(obj)
 
     async def import_places(self, values):
-        # Serialize KML imports so simultaneous uploads cannot create duplicates.
+        # Serialize catalog uploads so simultaneous imports cannot create duplicates.
         # Keep the lock and inserts in the request transaction, including audit.
         await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('kml_import', 0))"))
         unique = {}
@@ -94,6 +94,18 @@ class SqlRepository:
         if new_places:
             await self.session.execute(insert(Place), new_places)
         return len(new_places)
+
+    async def resolve_import_categories(self, names):
+        await self.session.execute(pg_insert(Category).values(
+            [{'name': name} for name in sorted(set(names))]
+        ).on_conflict_do_nothing(index_elements=['name']))
+        rows = (await self.session.scalars(
+            select(Category).where(Category.name.in_(names)).order_by(Category.name).with_for_update()
+        )).all()
+        for category in rows:
+            if not category.active:
+                raise DomainError(f'Категория «{category.name}» недоступна для импорта')
+        return {category.name: {'id': category.id, 'name': category.name} for category in rows}
 
     async def update(self, kind, id, values):
         if kind == 'reviews' and id < 0:
