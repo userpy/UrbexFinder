@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Upload } from "lucide-react";
+import { FileArchive, FileCode, FileSpreadsheet, Upload } from "lucide-react";
 import { Category, CategoryIcon } from "@/entities/place";
 import { api, Page } from "@/shared/api";
 import { Button } from "@/shared/ui/button";
@@ -96,20 +96,24 @@ export function CatalogImport({ onBusyChange }: { onBusyChange: (busy: boolean) 
       <p className="muted">
         Места из файла будут сразу опубликованы. Названия, описания и адреса сохранятся.
       </p>
-      <label>
-        Формат файла
-        <select value={format} disabled={busy} onChange={(event) => {
-          setFormat(event.target.value as ImportFormat);
+      <IconSelect
+        name="import_format"
+        label="Формат файла"
+        value={format}
+        disabled={busy}
+        options={[
+          { value: "kml", label: "KML — выбрать категорию", icon: <FileCode size={18} /> },
+          { value: "kmz", label: "KMZ — категории из папок", icon: <FileArchive size={18} /> },
+          { value: "csv", label: "CSV — категории из файла", icon: <FileSpreadsheet size={18} /> },
+        ]}
+        onChange={(value) => {
+          setFormat(value as ImportFormat);
           setFile(null);
           setError("");
           setResult(null);
           if (input.current) input.current.value = "";
-        }}>
-          <option value="kml">KML — выбрать категорию</option>
-          <option value="kmz">KMZ — категории из папок</option>
-          <option value="csv">CSV — категории из файла</option>
-        </select>
-      </label>
+        }}
+      />
       {needsCategory ? <IconSelect
         name="import_category"
         label="Категория для загружаемых мест"

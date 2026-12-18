@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+async function selectFormat(page: Page, format: string) {
+  await page.getByRole("button", { name: /Формат файла/ }).click();
+  await page.getByRole("option", { name: new RegExp(`^${format.toUpperCase()} —`) }).click();
+}
+
 async function setup(page: Page, role: string) {
   await page.route("https://telegram.org/js/telegram-web-app.js", (route) => route.fulfill({ body: "" }));
   await page.route("**/api/**", (route) => {
@@ -70,7 +75,7 @@ for (const format of ["csv", "kmz"]) {
   test(`${format} imports embedded categories without choosing one manually`, async ({ page }) => {
     await setup(page, "moderator");
     await page.getByRole("button", { name: "Импорт мест", exact: true }).click();
-    await page.getByLabel("Формат файла").selectOption(format);
+    await selectFormat(page, format);
     await expect(page.getByRole("button", { name: /Категория для загружаемых мест/ })).toHaveCount(0);
     const fileInput = page.getByLabel(`Файл ${format.toUpperCase()}`, { exact: true });
     await expect(fileInput).toHaveAttribute("accept", new RegExp(`\\.${format}`));
@@ -102,7 +107,7 @@ for (const format of ["csv", "kmz"]) {
     await expect(page.getByRole("status")).toContainText("Категорий в файле: 2.");
     await expect(page.getByText("Файл не выбран", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Загрузить и опубликовать" })).toBeDisabled();
-    await page.getByLabel("Формат файла").selectOption("kml");
+    await selectFormat(page, "kml");
     await page.getByRole("button", { name: /Категория для загружаемых мест/ }).click();
     await expect(page.getByRole("option", { name: "Категория из файла" })).toBeVisible();
   });
@@ -111,12 +116,12 @@ for (const format of ["csv", "kmz"]) {
 test("switching formats clears the file and restores KML category selection", async ({ page }) => {
   await setup(page, "admin");
   await page.getByRole("button", { name: "Импорт мест", exact: true }).click();
-  await page.getByLabel("Формат файла").selectOption("csv");
+  await selectFormat(page, "csv");
   await page.getByLabel("Файл CSV", { exact: true }).setInputFiles({
     name: "places.csv", mimeType: "text/csv", buffer: Buffer.from("name,lat,lon\nБашня,55,37"),
   });
   await expect(page.getByRole("button", { name: "Загрузить и опубликовать" })).toBeEnabled();
-  await page.getByLabel("Формат файла").selectOption("kml");
+  await selectFormat(page, "kml");
   await expect(page.getByRole("button", { name: /Категория для загружаемых мест/ })).toBeVisible();
   await expect(page.getByText("Файл не выбран", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Загрузить и опубликовать" })).toBeDisabled();
