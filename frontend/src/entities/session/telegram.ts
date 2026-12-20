@@ -1,11 +1,23 @@
 
-type TelegramWindow = Window & {
+export type TelegramInset = Partial<Record<"top" | "right" | "bottom" | "left", number>>;
+export type TelegramEventHandler = (event?: { error?: string }) => void;
+
+export type TelegramWindow = Window & {
   Telegram?: {
     WebApp?: {
       initData?: string;
       platform?: string;
       version?: string;
       ready?: () => void;
+      expand?: () => void;
+      requestFullscreen?: () => void;
+      isVersionAtLeast?: (version: string) => boolean;
+      isFullscreen?: boolean;
+      viewportHeight?: number;
+      safeAreaInset?: TelegramInset;
+      contentSafeAreaInset?: TelegramInset;
+      onEvent?: (event: string, handler: TelegramEventHandler) => void;
+      offEvent?: (event: string, handler: TelegramEventHandler) => void;
     };
   };
   TelegramWebviewProxy?: {

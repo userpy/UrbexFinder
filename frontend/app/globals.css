@@ -604,3 +604,71 @@ body {
   .place-timeline > ol > li { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .osint-tabs button { flex-wrap: wrap; gap: 4px; padding-inline: 4px; }
 }
+
+/* Telegram viewport: system insets and Telegram content insets are separate.
+   Keep the existing browser layout when the SDK has no Mini App launch context. */
+:root[data-telegram-mini-app] {
+  --app-safe-area-top: calc(max(env(safe-area-inset-top, 0px), var(--app-tg-safe-top, 0px)) + var(--app-tg-content-safe-top, 0px));
+  --app-safe-area-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--app-tg-safe-bottom, 0px)) + var(--app-tg-content-safe-bottom, 0px));
+  --app-safe-area-left: calc(max(env(safe-area-inset-left, 0px), var(--app-tg-safe-left, 0px)) + var(--app-tg-content-safe-left, 0px));
+  --app-safe-area-right: calc(max(env(safe-area-inset-right, 0px), var(--app-tg-safe-right, 0px)) + var(--app-tg-content-safe-right, 0px));
+  --app-header-height: 48px;
+  --app-content-height: max(0px, calc(var(--app-viewport-height, 100dvh) - var(--app-safe-area-top) - var(--app-safe-area-bottom)));
+  --app-viewport-bottom: max(0px, calc(100dvh - var(--app-viewport-height, 100dvh)));
+}
+[data-telegram-mini-app] body,
+[data-telegram-mini-app] .app-shell {
+  min-height: var(--app-viewport-height, 100dvh);
+}
+[data-telegram-mini-app] .app-shell {
+  padding: var(--app-safe-area-top) var(--app-safe-area-right) var(--app-safe-area-bottom) var(--app-safe-area-left);
+}
+[data-telegram-mini-app] .app-content {
+  min-height: var(--app-content-height);
+}
+[data-telegram-mini-app] .explorer {
+  height: max(0px, calc(var(--app-content-height) - var(--app-header-height)));
+  min-height: 0;
+}
+[data-telegram-mini-app] .explorer .map-wrap {
+  min-height: 0;
+}
+[data-telegram-mini-app] .detail-overlay {
+  inset: calc(var(--app-safe-area-top) + var(--app-header-height)) var(--app-safe-area-right) calc(var(--app-viewport-bottom) + var(--app-safe-area-bottom)) var(--app-safe-area-left);
+}
+[data-telegram-mini-app] .place-fullscreen,
+[data-telegram-mini-app] .route-fullscreen {
+  inset: var(--app-safe-area-top) var(--app-safe-area-right) auto var(--app-safe-area-left);
+  width: auto;
+  height: var(--app-content-height);
+}
+[data-telegram-mini-app] .route-fullscreen .route-map {
+  height: calc(var(--app-content-height) * .55);
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  :root[data-telegram-mini-app] { --app-header-height: 56px; }
+  [data-telegram-mini-app] .catalog,
+  [data-telegram-mini-app] .map-section {
+    /* The shell already reserves the bottom safe area. */
+    padding-bottom: 56px;
+  }
+  [data-telegram-mini-app] .mobile-switch {
+    bottom: calc(var(--app-viewport-bottom) + var(--app-safe-area-bottom) + 14px);
+  }
+  [data-telegram-mini-app] .detail {
+    left: var(--app-safe-area-left);
+    right: var(--app-safe-area-right);
+    bottom: calc(var(--app-viewport-bottom) + var(--app-safe-area-bottom));
+    width: auto;
+    max-height: max(0px, calc(var(--app-content-height) - var(--app-header-height)));
+  }
+  [data-telegram-mini-app] .place-fullscreen .detail {
+    inset: auto;
+    height: 100%;
+    max-height: none;
+  }
+  [data-telegram-mini-app] .place-fullscreen .detail-top {
+    padding-top: 24px;
+  }
+}

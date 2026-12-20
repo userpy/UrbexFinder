@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { telegramLaunch } from "./telegram";
+import { mountTelegramViewport } from "./telegram-viewport";
 export { telegramLaunch } from "./telegram";
 import { api, body, setCsrf } from "@/shared/api";
 
@@ -88,6 +89,7 @@ export function SessionProvider({
 
   useEffect(() => {
     let active = true;
+    const cleanupViewport = mountTelegramViewport(window);
 
     async function initialize() {
       let telegram = telegramLaunch(window);
@@ -114,11 +116,6 @@ export function SessionProvider({
         if (!active) return;
 
         setIsMiniApp(telegram.isMiniApp);
-
-        // Сообщаем Telegram, что интерфейс готов.
-        if (telegram.isMiniApp) {
-          telegram.ready();
-        }
 
         // Диагностика без раскрытия initData
         console.info("[Telegram]", {
@@ -249,6 +246,7 @@ export function SessionProvider({
 
     return () => {
       active = false;
+      cleanupViewport();
     };
   }, []);
 
