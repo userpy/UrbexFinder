@@ -42,7 +42,7 @@ export type Review = {
 export const conditions: Record<string, string> = {
   unknown: "Неизвестно",
   standing: "Сохранился",
-  ruined: "Частично разрушен",
+  ruined: "Заброшен",
   demolished: "Снесён",
 };
 export const statuses: Record<string, string> = {
