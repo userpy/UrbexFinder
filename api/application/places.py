@@ -2,6 +2,7 @@ from .ports import Repository, PhotoStorage
 from datetime import datetime, timezone
 from uuid import uuid4
 from domain.rules import DomainError, can_read, moderation_decision
+from urbex_shared.domain import hidden_by_reports
 
 
 class PlacesService:
@@ -11,13 +12,33 @@ class PlacesService:
     async def place(self, id, actor=None, include_rating=False):
         p = await self.repo.get('places', id)
         if not can_read(p, actor):
-            raise DomainError('Объект не найден', 404)
+            # Reporters can reopen a place hidden by votes to withdraw their own mark.
+            reported = (actor and p['status'] == 'published'
+                        and hidden_by_reports(p.get('nonexistent_reports_count', 0))
+                        and (await self.repo.nonexistent_state(id, actor.id))['user_reported'])
+            if not reported:
+                raise DomainError('Объект не найден', 404)
         # Reasons are only useful to the submitting user and moderation staff.
         if not actor or (actor.id != p['author_id'] and actor.role == 'user'):
             p.pop('reason', None)
         if include_rating:
             p.update(await self.repo.rating_state(id, actor.id if actor else None))
         return p
+
+    async def nonexistent_state(self, id, actor=None):
+        await self.place(id, actor)
+        return await self.repo.nonexistent_state(id, actor.id if actor else None)
+
+    async def nonexistent_report(self, actor, id, enabled):
+        place = await self.place(id, actor)
+        state = await self.repo.nonexistent_state(id, actor.id)
+        if enabled:
+            if place['status'] != 'published':
+                raise DomainError('Место ещё не опубликовано')
+            if not state['user_reported'] and not state['can_report']:
+                raise DomainError(f"Сначала оцените не менее {state['min_ratings']} мест", 403)
+        await self.repo.set_nonexistent_report(id, actor.id, enabled)
+        return await self.repo.nonexistent_state(id, actor.id)
 
     async def rating(self, actor, id, score):
         place = await self.place(id, actor)

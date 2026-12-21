@@ -137,6 +137,21 @@ async def remove_rating(id: int, ctx: Ctx):
     return await ctx[0].places.rating(signed(ctx), id, None)
 
 
+@router.get('/places/{id}/nonexistent-report')
+async def nonexistent_report_state(id: int, ctx: Ctx):
+    return await ctx[0].places.nonexistent_state(id, ctx[2])
+
+
+@router.put('/places/{id}/nonexistent-report')
+async def report_nonexistent_place(id: int, ctx: Ctx):
+    return await ctx[0].places.nonexistent_report(signed(ctx), id, True)
+
+
+@router.delete('/places/{id}/nonexistent-report')
+async def remove_nonexistent_report(id: int, ctx: Ctx):
+    return await ctx[0].places.nonexistent_report(signed(ctx), id, False)
+
+
 @router.post('/places', status_code=201)
 async def submit(data: PlaceInput, ctx: Ctx):
     return await ctx[0].places.submit(signed(ctx), data.model_dump(exclude_unset=True))

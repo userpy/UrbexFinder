@@ -683,3 +683,8 @@ body {
 .place-rating-remove{padding:8px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--foreground);cursor:pointer}
 .place-rating-control [role=alert]{color:#f08f8f;margin-top:6px}
 .place-rating-control [role=status]:empty{display:none}
+.place-nonexistent{border-top:0!important;padding:0!important;margin:8px 0 14px!important}
+.place-nonexistent .button{width:auto;margin:0;padding:7px 10px;font-size:11px}
+.place-nonexistent p{margin:6px 0;font-size:11px}
+.place-nonexistent [role=alert]{color:#f08f8f}
+.place-nonexistent [role=status]:empty{display:none}

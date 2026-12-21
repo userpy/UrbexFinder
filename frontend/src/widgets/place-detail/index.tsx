@@ -5,7 +5,8 @@ import { ReportDialog } from "./report-dialog";
 import { OsintReportTrigger } from "./osint-report";
 import { PlaceHistory } from "./history";
 import { PlaceDescription } from "./description";
-import { PlaceRating, type RatingState } from "./rating";
+import { PlaceRating, RatingSummary, type RatingState } from "./rating";
+import { NonexistentReport } from "./nonexistent-report";
 import { PhotoGallery, SourceImage, sourcePhotoLabel, type SourcePhoto } from "./gallery";
 import { PlacePhoto } from "./telegram-photo";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,14 +41,17 @@ export function PlaceDetail({
   fullscreen = false,
   collapseOnClose = false,
   onRatingChanged,
+  onNonexistentChanged,
 }: {
   place: Place;
   onClose: () => void;
   fullscreen?: boolean;
   collapseOnClose?: boolean;
   onRatingChanged?: (rating: RatingState) => void;
+  onNonexistentChanged?: () => void;
 }) {
   const { user } = useSession();
+  const [ratingRevision, setRatingRevision] = useState(0);
   const staff = !!user && ["admin", "moderator"].includes(user.role);
   const canUpload = !!user;
   const [uploading, setUploading] = useState(false);
@@ -313,7 +317,31 @@ export function PlaceDetail({
         </>
       )}
       <div className="detail-body">
-        <PlaceRating placeId={place.id} ratingAverage={place.rating_avg} ratingCount={place.rating_count} onChanged={onRatingChanged} />
+        {expanded ? (
+          <>
+            <PlaceRating
+              placeId={place.id}
+              ratingAverage={place.rating_avg}
+              ratingCount={place.rating_count}
+              onChanged={(rating) => {
+                onRatingChanged?.(rating);
+                setRatingRevision((value) => value + 1);
+              }}
+            />
+            {place.status === "published" && (
+              <NonexistentReport
+                key={`${place.id}:${ratingRevision}`}
+                placeId={place.id}
+                onChanged={onNonexistentChanged}
+              />
+            )}
+          </>
+        ) : (place.rating_count ?? 0) > 0 ? (
+          <RatingSummary
+            ratingAverage={place.rating_avg}
+            ratingCount={place.rating_count}
+          />
+        ) : null}
         <h2>{place.name}</h2>
         {place.category && (
           <p className="muted location place-category">

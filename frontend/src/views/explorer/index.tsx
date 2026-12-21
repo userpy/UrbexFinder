@@ -31,6 +31,7 @@ import {
 import { Button } from "@/shared/ui/button";
 export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
   const [clustered, setClustered] = useState(true);
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const searchInput = useRef<HTMLInputElement>(null);
   const [places, setPlaces] = useState<Place[]>([]),
     [selected, setSelected] = useState<Place | null>(null),
@@ -187,6 +188,7 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
     near,
     radius,
     retry,
+    catalogRevision,
   ]);
   useEffect(() => {
     if (!bbox || query !== resolvedQuery) return;
@@ -232,6 +234,7 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
     near,
     radius,
     retry,
+    catalogRevision,
   ]);
   if (initialPlacePending) {
     return (
@@ -597,6 +600,7 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
             setSelected((current) => current?.id === selected.id ? { ...current, ...rating } : current);
           }}
           fullscreen={sharedPlace}
+          onNonexistentChanged={() => setCatalogRevision((value) => value + 1)}
           collapseOnClose
           onClose={() => {
             const url = new URL(window.location.href);

@@ -1,5 +1,6 @@
 from starlette.concurrency import run_in_threadpool
 from urbex_shared.catalog import published_filter
+from urbex_shared.domain import MIN_RATINGS_TO_REPORT_NONEXISTENT, can_report_nonexistent, hidden_by_reports
 from decimal import Decimal
 import json
 from sqlalchemy.ext.asyncio import async_object_session
@@ -27,6 +28,51 @@ class SqlRepository:
         self.session = session
         self.text_search = search
         self._text_matches = {}
+
+    async def nonexistent_state(self, place_id, user_id=None):
+        count = await self.session.scalar(text(
+            'SELECT nonexistent_reports_count FROM places WHERE id=:place_id'
+        ), {'place_id': place_id})
+        reported, ratings_count = False, 0
+        if user_id is not None:
+            user = await self.get('users', user_id)
+            column = 'user_id' if user['telegram_id'] is not None else 'web_user_id'
+            author = user['telegram_id'] if user['telegram_id'] is not None else user_id
+            params = dict(place_id=place_id, author=author)
+            reported = bool(await self.session.scalar(text(f'''
+                SELECT EXISTS(SELECT 1 FROM place_nonexistent_reports
+                              WHERE place_id=:place_id AND {column}=:author)
+            '''), params))
+            ratings_count = await self.session.scalar(text(
+                f'SELECT count(*) FROM place_ratings WHERE {column}=:author'
+            ), params)
+        return dict(count=count or 0, user_reported=reported,
+                    can_report=user_id is not None and can_report_nonexistent(ratings_count),
+                    ratings_count=ratings_count, min_ratings=MIN_RATINGS_TO_REPORT_NONEXISTENT,
+                    hidden=hidden_by_reports(count or 0))
+
+    async def set_nonexistent_report(self, place_id, user_id, enabled):
+        user = await self.get('users', user_id)
+        column = 'user_id' if user['telegram_id'] is not None else 'web_user_id'
+        author = user['telegram_id'] if user['telegram_id'] is not None else user_id
+        params = dict(place_id=place_id, author=author)
+        # Match the bot's write order: report first, then atomic counter update.
+        # A duplicate request must never change the shared counter twice.
+        if enabled:
+            changed = await self.session.scalar(text(f'''
+                INSERT INTO place_nonexistent_reports (place_id, {column}) VALUES (:place_id, :author)
+                ON CONFLICT (place_id, {column}) DO NOTHING RETURNING id
+            '''), params)
+        else:
+            changed = await self.session.scalar(text(f'''
+                DELETE FROM place_nonexistent_reports WHERE place_id=:place_id AND {column}=:author
+                RETURNING id
+            '''), params)
+        if changed is not None:
+            await self.session.execute(text('''
+                UPDATE places SET nonexistent_reports_count=greatest(0, nonexistent_reports_count+:delta)
+                WHERE id=:place_id
+            '''), dict(place_id=place_id, delta=1 if enabled else -1))
 
     async def rating_state(self, place_id, user_id=None):
         row = (await self.session.execute(text('''

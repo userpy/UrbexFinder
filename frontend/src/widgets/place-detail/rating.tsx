@@ -4,7 +4,7 @@ import { useSession } from "@/entities/session";
 import { api, body } from "@/shared/api";
 import { Star } from "lucide-react";
 
-function RatingSummary({
+export function RatingSummary({
   ratingAverage = 0,
   ratingCount = 0,
 }: {
