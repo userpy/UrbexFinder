@@ -28,6 +28,52 @@ class SqlRepository:
         self.text_search = search
         self._text_matches = {}
 
+    async def rating_state(self, place_id, user_id=None):
+        row = (await self.session.execute(text('''
+            SELECT coalesce(round(avg(score), 2), 0) AS rating_avg, count(*) AS rating_count
+            FROM (
+                SELECT score FROM place_ratings WHERE place_id=:place_id
+                UNION ALL
+                SELECT score FROM web_reviews WHERE place_id=:place_id AND status='published'
+            ) ratings
+        '''), {'place_id': place_id})).mappings().one()
+        score = None
+        if user_id is not None:
+            score = await self.session.scalar(text('''
+                SELECT r.score FROM place_ratings r JOIN web_users u ON u.id=:user_id
+                WHERE r.place_id=:place_id AND (
+                    (u.telegram_id IS NOT NULL AND r.user_id=u.telegram_id)
+                    OR (u.telegram_id IS NULL AND r.web_user_id=u.id)
+                )
+            '''), {'place_id': place_id, 'user_id': user_id})
+        return dict(rating_avg=float(row['rating_avg']), rating_count=row['rating_count'], user_rating=score)
+
+    async def set_rating(self, place_id, user_id, score):
+        # The same place lock is used by the bot, so its cached totals stay consistent.
+        await self.get('places', place_id, lock=True)
+        user = await self.get('users', user_id)
+        column = 'user_id' if user['telegram_id'] is not None else 'web_user_id'
+        author = user['telegram_id'] if user['telegram_id'] is not None else user_id
+        params = dict(place_id=place_id, author=author, score=score)
+        if score is None:
+            await self.session.execute(text(
+                f'DELETE FROM place_ratings WHERE place_id=:place_id AND {column}=:author'
+            ), params)
+        else:
+            await self.session.execute(text(f'''
+                INSERT INTO place_ratings (place_id, {column}, score) VALUES (:place_id, :author, :score)
+                ON CONFLICT (place_id, {column}) DO UPDATE SET score=excluded.score
+            '''), params)
+        await self.session.execute(text('''
+            UPDATE places SET rating_avg=stats.average, rating_count=stats.count,
+                rating_score=CASE WHEN stats.count=0 THEN 0 ELSE
+                    stats.count::numeric/(stats.count+10)*stats.average
+                    + 10.0/(stats.count+10)*(SELECT avg(score) FROM place_ratings) END
+            FROM (SELECT coalesce(avg(score),0) AS average, count(*) AS count
+                  FROM place_ratings WHERE place_id=:place_id) stats
+            WHERE places.id=:place_id
+        '''), {'place_id': place_id})
+
     async def enqueue_event(self, routing_key, message):
         # The request commits this insert together with the photo update.
         await self.session.execute(text(

@@ -7,6 +7,7 @@ from domain.rules import DomainError
 from application.users import public_user
 from application.kml import MAX_KML_BYTES
 from .schemas import Register, Login, TelegramMiniAppAuth, PlaceInput, Search, ReviewInput, ReportInput, Decision, UserUpdate, CategoryInput, DescriptionUpdate, AdminPlaceUpdate, ItineraryInput
+from .schemas import RatingInput
 
 router = APIRouter(prefix='/api')
 
@@ -117,7 +118,23 @@ async def favorite_state(id: int, ctx: Ctx):
 
 @router.get('/places/{id}')
 async def place(id: int, ctx: Ctx):
-    return await ctx[0].places.place(id, ctx[2])
+    return await ctx[0].places.place(id, ctx[2], include_rating=True)
+
+
+@router.get('/places/{id}/rating')
+async def rating_state(id: int, ctx: Ctx):
+    place = await ctx[0].places.place(id, ctx[2], include_rating=True)
+    return {key: place[key] for key in ('rating_avg', 'rating_count', 'user_rating')}
+
+
+@router.put('/places/{id}/rating')
+async def rate_place(id: int, data: RatingInput, ctx: Ctx):
+    return await ctx[0].places.rating(signed(ctx), id, data.score)
+
+
+@router.delete('/places/{id}/rating')
+async def remove_rating(id: int, ctx: Ctx):
+    return await ctx[0].places.rating(signed(ctx), id, None)
 
 
 @router.post('/places', status_code=201)

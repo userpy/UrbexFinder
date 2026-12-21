@@ -82,6 +82,10 @@ class Search(Input):
         return d
 
 
+class RatingInput(Input):
+    score: int = Field(ge=1, le=5, strict=True)
+
+
 class ReviewInput(Input):
     text: str = Field(min_length=5, max_length=4000)
     score: int = Field(ge=1, le=5)

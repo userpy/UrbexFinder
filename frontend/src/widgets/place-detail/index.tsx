@@ -5,7 +5,7 @@ import { ReportDialog } from "./report-dialog";
 import { OsintReportTrigger } from "./osint-report";
 import { PlaceHistory } from "./history";
 import { PlaceDescription } from "./description";
-import { PlaceRating } from "./rating";
+import { PlaceRating, type RatingState } from "./rating";
 import { PhotoGallery, SourceImage, sourcePhotoLabel, type SourcePhoto } from "./gallery";
 import { PlacePhoto } from "./telegram-photo";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -39,11 +39,13 @@ export function PlaceDetail({
   onClose,
   fullscreen = false,
   collapseOnClose = false,
+  onRatingChanged,
 }: {
   place: Place;
   onClose: () => void;
   fullscreen?: boolean;
   collapseOnClose?: boolean;
+  onRatingChanged?: (rating: RatingState) => void;
 }) {
   const { user } = useSession();
   const staff = !!user && ["admin", "moderator"].includes(user.role);
@@ -311,7 +313,7 @@ export function PlaceDetail({
         </>
       )}
       <div className="detail-body">
-        <PlaceRating ratingAverage={place.rating_avg} ratingCount={place.rating_count} />
+        <PlaceRating placeId={place.id} ratingAverage={place.rating_avg} ratingCount={place.rating_count} onChanged={onRatingChanged} />
         <h2>{place.name}</h2>
         {place.category && (
           <p className="muted location place-category">

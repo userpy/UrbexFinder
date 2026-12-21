@@ -8,14 +8,23 @@ class PlacesService:
     def __init__(self, repo: Repository, storage: PhotoStorage | None = None, places=None):
         self.repo, self.storage, self.places = repo, storage, places
 
-    async def place(self, id, actor=None):
+    async def place(self, id, actor=None, include_rating=False):
         p = await self.repo.get('places', id)
         if not can_read(p, actor):
             raise DomainError('Объект не найден', 404)
         # Reasons are only useful to the submitting user and moderation staff.
         if not actor or (actor.id != p['author_id'] and actor.role == 'user'):
             p.pop('reason', None)
+        if include_rating:
+            p.update(await self.repo.rating_state(id, actor.id if actor else None))
         return p
+
+    async def rating(self, actor, id, score):
+        place = await self.place(id, actor)
+        if score is not None and place['status'] != 'published':
+            raise DomainError('Место ещё не опубликовано')
+        await self.repo.set_rating(id, actor.id, score)
+        return await self.repo.rating_state(id, actor.id)
 
     async def submit(self, actor, data, id=None):
         category = await self.repo.get('categories', data['category_id'])

@@ -346,7 +346,7 @@ class PlacesRepository:
         async with self.async_session() as session:
             async with session.begin():
                 place_exists = await session.scalar(
-                    select(PlaceModel.id).where(PlaceModel.id == place_id)
+                    select(PlaceModel.id).where(PlaceModel.id == place_id).with_for_update()
                 )
                 if place_exists is None:
                     return False

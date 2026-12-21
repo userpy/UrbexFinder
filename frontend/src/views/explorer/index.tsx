@@ -592,6 +592,10 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
         <PlaceDetail
           key={selected.id}
           place={selected}
+          onRatingChanged={(rating) => {
+            setPlaces((items) => items.map((item) => item.id === selected.id ? { ...item, ...rating } : item));
+            setSelected((current) => current?.id === selected.id ? { ...current, ...rating } : current);
+          }}
           fullscreen={sharedPlace}
           collapseOnClose
           onClose={() => {

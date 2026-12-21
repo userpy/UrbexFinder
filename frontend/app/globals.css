@@ -672,3 +672,14 @@ body {
     padding-top: 24px;
   }
 }
+
+.place-rating-control{margin-bottom:14px;font-size:12px}
+.place-rating-control .gallery-rating{margin-bottom:6px}
+.place-rating-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.place-rating-buttons{display:flex;gap:2px}
+.place-rating-buttons button{display:grid;place-items:center;min-width:36px;min-height:36px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--amber);cursor:pointer}
+.place-rating-buttons button:hover,.place-rating-buttons button:focus-visible{background:#ffffff12;border-color:var(--amber)}
+.place-rating-actions button:disabled{opacity:.5;cursor:wait}
+.place-rating-remove{padding:8px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--foreground);cursor:pointer}
+.place-rating-control [role=alert]{color:#f08f8f;margin-top:6px}
+.place-rating-control [role=status]:empty{display:none}
