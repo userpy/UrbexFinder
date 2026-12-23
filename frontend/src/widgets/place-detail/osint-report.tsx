@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { StoredImage } from "./stored-image";
-import { PlaceTimeline, type TimelineEvent } from "./timeline";
+import { PlaceTimeline, type TimelineEvent, type HistoryObservation } from "./timeline";
 import { apiStream } from "@/shared/api";
 
 export type OsintItem = {
@@ -111,6 +111,7 @@ export type OsintReport = {
   assessment?: OsintAssessment;
   place_facts?: OsintPlaceFacts;
   timeline?: TimelineEvent[];
+  history_observations?: HistoryObservation[];
   cached?: boolean;
   updated_at?: string | null;
   partial?: boolean;
@@ -778,7 +779,7 @@ function OsintReportDialog({
               >
                 <History size={14} aria-hidden="true" />
                 История
-                <span>{report.timeline?.length ?? 0}</span>
+                <span>{(report.timeline?.length ?? 0) + (report.history_observations?.length ?? 0)}</span>
               </button>
             </div>
             {report.verification?.location && (
@@ -875,7 +876,7 @@ function OsintReportDialog({
               </div>
             )}
             {tab === "timeline" ? (
-              <PlaceTimeline events={report.timeline ?? []} />
+              <PlaceTimeline events={report.timeline ?? []} observations={report.history_observations} />
             ) : tab === "sources" ? (
               report.items.length === 0 ? (
                 <p className="muted">Подтверждённые источники об этом объекте не найдены.</p>

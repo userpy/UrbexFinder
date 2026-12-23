@@ -247,7 +247,7 @@ def enrich_candidates(place, candidates, reference_urls, *, budget: EvidenceBudg
         deadline = min(deadline, budget.deadline)
     profile = build_place_profile(place, reference_urls=reference_urls)
     rows = [dict(row) for row in candidates]
-    from infrastructure.osint.providers.wikimapia import is_object_url
+    from infrastructure.osint.providers.wikimapia import has_current_comment_metadata, is_object_url
 
     def update_status(row):
         key = source_key(row.get('url'))
@@ -276,9 +276,10 @@ def enrich_candidates(place, candidates, reference_urls, *, budget: EvidenceBudg
             is_object_url(url)
             and (identity.get('latitude') is None or identity.get('longitude') is None)
         )
-        if missing_coordinates and status == 'accepted':
+        missing_history = is_object_url(url) and not has_current_comment_metadata(identity)
+        if (missing_coordinates or missing_history) and status == 'accepted':
             mandatory.add(key)
-        if status == 'unconfirmed' or missing_coordinates:
+        if status == 'unconfirmed' or missing_coordinates or missing_history:
             pending[key] = grouped[key]
 
     def priority(key):

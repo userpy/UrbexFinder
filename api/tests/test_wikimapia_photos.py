@@ -439,6 +439,43 @@ def test_cached_exact_title_wikimapia_is_rechecked_when_coordinates_are_missing(
     assert report['wikimapia_identity_checked_at'] > 0
 
 
+def test_cached_wikimapia_identity_without_comment_ages_is_rechecked(monkeypatch):
+    url = 'https://wikimapia.org/1919850/ru/'
+    place = {
+        'id': 42, 'name': 'Дом культуры «Медик»',
+        'latitude': 55.74312, 'longitude': 37.39691,
+    }
+    identity = {
+        'source_key': 'wikimapia.org:1919850', 'title': place['name'],
+        'latitude': 55.743128, 'longitude': 37.3970183,
+        'wikimapia_comments': [{
+            'id': '1', 'text': 'Было здорово оказаться там туманным апрельским утром.',
+        }],
+    }
+    candidate = {'url': url, 'title': place['name'], 'page_identity': identity}
+    stored = {'items': [candidate], 'photos': []}
+    enrich_calls = []
+    updated = dict(identity, wikimapia_comments=[{
+        'id': '1', 'text': 'Было здорово оказаться там туманным апрельским утром.',
+        'age': '5 years ago',
+    }], wikimapia_comments_version=1)
+    monkeypatch.setattr(_reports_repository, 'load_osint_report', lambda *args: stored)
+    monkeypatch.setattr(_reports_repository, 'save_osint_report', lambda engine, id, report: report)
+    monkeypatch.setattr(
+        _sources_evidence, 'enrich_candidates',
+        lambda place, rows, refs, **kwargs: enrich_calls.extend(rows)
+        or [dict(candidate, page_identity=updated)],
+    )
+    monkeypatch.setattr(_reports_cache._wikimapia_discovery, 'discover_photos', lambda *a, **kwargs: [])
+
+    report = _reports_cache.get_or_build_osint_report(None, '', '', place)
+
+    assert enrich_calls == [candidate]
+    comment_event, = [event for event in report['timeline'] if event.get('date_basis') == 'comment_age']
+    assert comment_event['date'] == '2021'
+    assert report['wikimapia_identity_checked_at'] > 0
+
+
 def test_gallery_prefers_full_size_big_links_over_75_pixel_thumbnails():
     assert gallery_urls('''<a href="http://photos.wikimapia.org/p/00/00/55/48/42_big.jpg">
         <img src="http://photos.wikimapia.org/p/00/00/55/48/42_75.jpg"></a>''',

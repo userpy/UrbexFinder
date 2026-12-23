@@ -104,8 +104,10 @@ def create_app(config=None, storage=None):
     app.state.osint_report_events = osint_report_events
     def saved_timeline(place):
         stored = load_osint_report(app.state.engine, place['id'])
-        events = _refilter_report(stored, place)['timeline'] if stored is not None else []
+        report = _refilter_report(stored, place) if stored is not None else {}
+        events = report.get('timeline', [])
         return {'items': events, 'total': len(events), 'has_report': stored is not None,
+                'observations': report.get('history_observations', []),
                 'partial': bool((stored or {}).get('partial'))}
 
     app.state.place_timeline = saved_timeline

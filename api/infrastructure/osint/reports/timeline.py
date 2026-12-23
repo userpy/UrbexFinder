@@ -1,13 +1,15 @@
 """Dated historical claims from identity-verified report sources.
 
-Publication timestamps, search queries and undated claims never supply event
-dates. Ambiguous sentences are omitted rather than assigned a guessed year.
+Comment age may provide an approximate publication year, never a visit date.
+Ambiguous claims are omitted rather than assigned a guessed year.
 """
 from datetime import date
 from hashlib import sha256
 import re
 
 from infrastructure.osint.sources.identity import source_key
+from infrastructure.osint.providers.wikimapia import object_url
+from urllib.parse import urlparse
 
 _MONTHS = dict(zip(
     ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
@@ -19,7 +21,7 @@ _DATE = re.compile(
     rf'|{_YEAR}-\d{{2}}-\d{{2}}'
     rf'|\d{{1,2}}\s+(?:{"|".join(_MONTHS)})\s+{_YEAR}'
     rf'|{_YEAR}\s*[–—-]\s*{_YEAR}'
-    rf'|{_YEAR}(?:-х)?)\b', re.I,
+    rf'|{_YEAR}(?:-[хй])?)\b', re.I,
 )
 _EVENTS = (
     ('fire', 'Пожар', r'\b(?:пожар|сгорел[аои]?|горел[аои]?)\b'),
@@ -37,6 +39,20 @@ _UNCERTAIN = re.compile(
     r'\?|\b(?:не|возможно|вероятно|предположительно|якобы|слух\w*|'
     r'планир\w*|запланир\w*|намеч\w*|проект\w*|будет|будут|должен|должна|'
     r'намерен\w*|ожида\w*)\b', re.I,
+)
+_COMMENT_VISIT = re.compile(r'\b(?:отдыхал[аи]?|отдыхали|посетил[аи]?|побывал[аи]?)\b', re.I)
+_COMMENT_VISIT_MEMORY = re.compile(r'\bоказаться\s+(?:там|здесь|в\s+(?:н[её]м|ней|них))\b', re.I)
+_COMMENT_PRESENCE = re.compile(
+    r'\bпров[её]л(?:а|и)?\s+(?:в\s+(?:н[её]м|ней|них|'
+    r'этом\s+(?:месте|здании|бункере|лагере))|там|здесь)\b', re.I,
+)
+_COMMENT_AGE = re.compile(
+    r'^\s*(\d{1,2})\s+(?:years?\s+ago|лет\s+назад|год(?:а)?\s+назад)'
+    r'(?:\s*(?:[|·]\s*)?(?:reply|ответить)\b)?\s*$', re.I,
+)
+_COMMENT_CONDITION = re.compile(
+    r'\b(?:остов\w*|руин\w*|разруш\w*|заколочен\w*|зарос\w*|'
+    r'крыш[аи]?\s+нет|без\s+(?:крыш\w*|ст[её]кол)|в\s+зданиях\s+раст[её]т\s+лес)\b', re.I,
 )
 
 
@@ -135,4 +151,114 @@ def place_timeline(items: list[dict], *, today: date | None = None) -> list[dict
                 sources = events[event_key]['sources']
                 if not any(source_key(source['url']) == key for source in sources):
                     sources.append({'url': url, 'title': title[:300]})
-    return sorted(events.values(), key=lambda row: (row['date_start'], row['date_end'], row['id']))[:60]
+    dated_comments = _dated_comment_visits(items, today)
+    return sorted([*events.values(), *dated_comments],
+                  key=lambda row: (row['date_start'], row['date_end'], row['id']))[:60]
+
+
+def _comment_records(items):
+    """Read comments only from accepted, same-object Wikimapia pages."""
+    seen = set()
+    for item in items[:60]:
+        url = object_url(str(item.get('url') or ''))
+        if not url or item.get('verified') is False or item.get('verification_status', 'accepted') != 'accepted':
+            continue
+        key = source_key(url)
+        primary = item.get('page_identity') or {}
+        if primary.get('source_key') != key:
+            continue
+        for comment in (primary.get('wikimapia_comments') or [])[:50]:
+            if not isinstance(comment, dict) or not re.fullmatch(r'\d+', str(comment.get('id') or '')):
+                continue
+            comment_key = f'{key}:comment:{comment["id"]}'
+            if comment_key in seen:
+                continue
+            seen.add(comment_key)
+            yield {
+                'id': comment_key, 'evidence_type': 'comment',
+                'text': re.sub(r'\s+', ' ', str(comment.get('text') or '')).strip()[:2000],
+                'author': str(comment.get('author') or 'Посетитель')[:100],
+                'age': str(comment.get('age') or '')[:80],
+                'source_title': str(primary.get('title') or item.get('title') or 'Wikimapia')[:300],
+                'source_url': urlparse(url)._replace(fragment=f'comment-{comment["id"]}').geturl(),
+            }
+
+
+def _comment_age_date(age, today):
+    match = _COMMENT_AGE.fullmatch(str(age or ''))
+    if not match:
+        return None
+    years_ago = int(match[1])
+    year = today.year - years_ago
+    if not 1 <= years_ago <= 100 or year < 1900:
+        return None
+    start = date(year, 1, 1)
+    end = date(year, 12, 31)
+    return {
+        'date': str(year), 'date_start': start.isoformat(), 'date_end': end.isoformat(),
+        'precision': 'year', 'approximate': True, 'date_basis': 'comment_age',
+    }
+
+
+def _dated_comment_visits(items, today):
+    """Use explicit visit dates or an approximate comment publication year."""
+    events = []
+    for comment in _comment_records(items):
+        text = comment['text']
+        dates = list(_DATE.finditer(text))
+        if len(dates) > 1 or len(text) > 600:
+            continue
+        dated_sentence = re.split(r'(?<!\bг\.)(?<=[.!?])\s+(?=[А-ЯЁA-Z0-9])', text)[0]
+        if _UNCERTAIN.search(dated_sentence):
+            continue
+        if dates:
+            # A leading date scopes the short visit report; don't borrow a
+            # number from a later sentence or an unrelated part of the text.
+            if not re.fullmatch(r'(?:в\s+|(?:почти\s+)?(?:весь|всю|все|всё)\s+)?',
+                                text[:dates[0].start()], re.I):
+                continue
+            dated = _event_date(dates[0], text, today)
+            if not dated or dated['precision'] not in {'year', 'day'}:
+                continue
+            if dated['precision'] == 'year' and not re.match(
+                    r'\s+(?:год(?:у|а)?\b|г\.(?=\s|$))', text[dates[0].end():], re.I):
+                continue
+        else:
+            dated = _comment_age_date(comment['age'], today)
+            if not dated:
+                continue
+        if _COMMENT_CONDITION.search(dated_sentence):
+            kind, title = 'condition_observation', 'Состояние на момент посещения'
+        elif _COMMENT_VISIT.search(dated_sentence) or _COMMENT_VISIT_MEMORY.search(dated_sentence):
+            kind, title = 'visit', 'Воспоминание о посещении'
+        elif _COMMENT_PRESENCE.search(dated_sentence):
+            kind, title = 'presence', 'Воспоминание о пребывании'
+        else:
+            continue
+        events.append({
+            'id': comment['id'], **dated, 'kind': kind, 'title': title,
+            'excerpt': text, 'evidence_type': 'comment', 'author': comment['author'],
+            'sources': [{'url': comment['source_url'], 'title': comment['source_title']}],
+        })
+    return events
+
+
+def history_observations(items: list[dict], *, today: date | None = None) -> list[dict]:
+    """Quote closure comments and expose their approximate publication year."""
+    today = today or date.today()
+    observations = []
+    closure = next(pattern for kind, _, pattern in _PATTERNS if kind == 'closure')
+    for comment in _comment_records(items):
+        # Preserve qualifications such as «вероятно на ремонт» in the quote.
+        excerpt = next((sentence.strip() for sentence in re.split(
+            r'(?<=[.!?])\s+(?=[А-ЯЁA-Z0-9])|\n+', comment['text'],
+        ) if closure.search(sentence) and len(sentence.strip()) <= 600), '')
+        if excerpt:
+            observation = {
+                **{key: value for key, value in comment.items() if key not in {'text', 'age'}},
+                'kind': 'closure', 'title': 'Упоминание закрытия', 'excerpt': excerpt,
+            }
+            if publication_date := _comment_age_date(comment['age'], today):
+                observation.update(publication_date)
+            observations.append(observation)
+    return observations[:20]

@@ -135,7 +135,8 @@ def _get_or_build_osint_report(
             if (_providers_wikimapia.is_object_url(str(candidate.get('url') or ''))
                     and (row.get('status') == 'unconfirmed'
                          or identity.get('latitude') is None
-                         or identity.get('longitude') is None)):
+                         or identity.get('longitude') is None
+                         or not _providers_wikimapia.has_current_comment_metadata(identity))):
                 missing_identity.append(candidate)
         if missing_identity and _time.time() - stored.get('wikimapia_identity_checked_at', 0) >= 300:
             references = [link['url'] for link in _sources_links.links_from_description(str(place.get('description') or ''))]
@@ -239,6 +240,7 @@ def _get_or_build_osint_report(
             or filtered.get('photos_total') != stored.get('photos_total')
             or filtered.get('photos') != stored.get('photos')
             or filtered.get('timeline') != stored.get('timeline')
+            or filtered.get('history_observations') != stored.get('history_observations')
         ):
             return persist(_reports_verification._verify_report(filtered, place))
         return runtime.annotate(filtered)

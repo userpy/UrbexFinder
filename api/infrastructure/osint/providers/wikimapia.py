@@ -42,6 +42,10 @@ def is_object_url(url: str) -> bool:
     return object_url(url) is not None
 
 
+def has_current_comment_metadata(identity: dict) -> bool:
+    return identity.get('wikimapia_comments_version') == 1
+
+
 def gallery_source_links(photos: list[dict], place: dict) -> list[dict]:
     """Present object sources as map links after verification and extraction."""
     from infrastructure.osint.sources.identity import coordinates, source_key
@@ -189,7 +193,7 @@ def _fetch_html(url: str) -> str:
 
 
 def enrich_identity(identity: dict, html: str, url: str) -> dict:
-    """Read coordinates of the object, never nearby objects or the map viewport."""
+    """Read the object's description and coordinates, excluding nearby objects."""
     if not is_object_url(url):
         return identity
     from selectolax.lexbor import LexborHTMLParser
@@ -202,6 +206,36 @@ def enrich_identity(identity: dict, html: str, url: str) -> dict:
                 or urlparse(declared).path.strip('/').split('/')[0] != urlparse(url).path.strip('/').split('/')[0]):
             return identity
     result = dict(identity)
+    description = tree.css_first('#place-description')
+    if description:
+        from infrastructure.osint.sources.parsing import NOISE
+        for node in reversed(description.css('script, style, nav, aside, footer, [class], [id]')):
+            if node.tag in {'script', 'style', 'nav', 'aside', 'footer'} or NOISE.search(
+                    node.attributes.get('class', '') + ' ' + node.attributes.get('id', '')):
+                node.decompose()
+        result['text'] = re.sub(r'\s+', ' ', description.text(separator=' ', strip=True)).strip()[:4000]
+    # Keep visitor comments separate from the object's primary description.
+    comments = []
+    for comment in tree.css('#comments li.comment[id]')[:50]:
+        match = re.fullmatch(r'comment-(\d+)', comment.attributes.get('id', ''))
+        if not match or {'hidden', 'deleted'} & set(comment.attributes.get('class', '').split()):
+            continue
+        content = comment.css_first(f'#comment-content-{match[1]}')
+        if content is None:
+            continue
+        for node in content.css('script, style'):
+            node.decompose()
+        text = re.sub(r'\s+', ' ', content.text(separator=' ', strip=True)).strip()[:2000]
+        author = comment.css_first(f'#comment-creator-{match[1]}')
+        age = comment.css_first(f'#comment-date-{match[1]}')
+        age_text = age.text(separator=' ', strip=True)[:80] if age else ''
+        age_text = re.sub(r'\s*(?:[|·]\s*)?(?:reply|ответить)\b.*$', '', age_text, flags=re.I)
+        if text:
+            comments.append({'id': match[1], 'text': text,
+                             'author': author.text(separator=' ', strip=True)[:100] if author else '',
+                             'age': age_text.strip()})
+    result['wikimapia_comments'] = comments
+    result['wikimapia_comments_version'] = 1
     for field, bound in [('latitude', 90), ('longitude', 180)]:
         node = tree.css_first(f'meta[property="place:location:{field}"]')
         try:

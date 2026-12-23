@@ -168,6 +168,27 @@ def test_wikimapia_coordinate_checks_are_kept_even_with_enough_sources(fetcher):
     assert all('page_identity' in row for row in enriched)
 
 
+def test_verified_wikimapia_source_without_comment_metadata_is_refetched(fetcher):
+    url = 'https://wikimapia.org/123'
+    place = dict(PLACE, name='Wikimapia test')
+    old_identity = identity(
+        url, title=place['name'],
+        wikimapia_comments=[{'id': '1', 'text': 'Было здорово оказаться там.'}],
+    )
+    new_identity = dict(old_identity, wikimapia_comments=[{
+        'id': '1', 'text': 'Было здорово оказаться там.', 'age': '5 years ago',
+    }], wikimapia_comments_version=1)
+    calls = fetcher(lambda _: new_identity)
+    candidate = {
+        'url': url, 'title': place['name'], 'page_identity': old_identity,
+    }
+
+    rows = evidence.enrich_candidates(place, [candidate], [])
+
+    assert calls == [url]
+    assert rows[0]['page_identity']['wikimapia_comments'] == new_identity['wikimapia_comments']
+
+
 def test_coordinate_conflicts_resume_verification_of_remaining_candidates(fetcher):
     place = dict(PLACE, name='Завод Северный ветер')
     mandatory = [{'url': f'https://wikimapia.org/{i}', 'title': place['name']} for i in range(3)]
