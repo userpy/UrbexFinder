@@ -136,6 +136,7 @@ def _get_or_build_osint_report(
                     and (row.get('status') == 'unconfirmed'
                          or identity.get('latitude') is None
                          or identity.get('longitude') is None
+                         or not str(identity.get('text') or '').strip()
                          or not _providers_wikimapia.has_current_comment_metadata(identity))):
                 missing_identity.append(candidate)
         if missing_identity and _time.time() - stored.get('wikimapia_identity_checked_at', 0) >= 300:

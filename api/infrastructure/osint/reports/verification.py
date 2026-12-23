@@ -213,7 +213,7 @@ def _verify_report(payload: dict, place: dict) -> dict:
     report['confirmed_items'] = accepted
     report['confirmed_total'] = len(accepted)
     report['place_facts'] = _reports_facts.place_facts(place, accepted)
-    report['timeline'] = place_timeline(accepted)
+    report['timeline'] = place_timeline(accepted, place=place)
     report['history_observations'] = history_observations(accepted)
     accepted_keys = {_sources_identity.source_key(item.get('url')) for item in accepted}
     related = []

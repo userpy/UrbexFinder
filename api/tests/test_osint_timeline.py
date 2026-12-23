@@ -110,6 +110,40 @@ def test_wikimapia_medik_description_supplies_construction_year():
     assert extract_page_identity(html, 'https://example.org/place')['text'] == ''
 
 
+def test_wikimapia_1967_construction_description_supplies_timeline_year():
+    from infrastructure.osint.sources.identity import extract_page_identity
+
+    url = 'https://wikimapia.org/123456/ru/'
+    html = '''<h1>Гостиница «Трудовые резервы»</h1>
+    <meta property="og:url" content="https://wikimapia.org/123456/ru/">
+    <meta property="place:location:latitude" content="55.84630">
+    <meta property="place:location:longitude" content="37.45790">
+    <div id="place-description">
+      Пятиэтажное кирпичное здание.
+      Построено в <b>1967</b> году.
+      Снесено в феврале 2021 года.
+    </div>'''
+    identity = extract_page_identity(html, url)
+    place = {'name': 'Гостиница «Трудовые резервы»',
+             'latitude': 55.84630, 'longitude': 37.45790}
+    report = _verify_report({'items': [{'url': url, 'page_identity': identity}]}, place)
+
+    events = {(event['kind'], event['date']) for event in report['timeline']}
+    assert events == {('construction', '1967'), ('demolition', '2021')}
+    construction = next(event for event in report['timeline'] if event['kind'] == 'construction')
+    assert construction['excerpt'] == 'Построено в 1967 году.'
+
+
+def test_card_description_supplies_missing_source_timeline_date():
+    place = dict(PLACE, description='Пятиэтажное кирпичное здание. Построено в 1967 году.')
+    item = source('Описание источника без дат.')
+    events = place_timeline([item], place=place, today=TODAY)
+    construction, = events
+    assert (construction['date'], construction['kind'], construction['excerpt']) == (
+        '1967', 'construction', 'Построено в 1967 году.',
+    )
+
+
 def test_duplicate_evidence_combines_sources_and_conflicting_dates_remain_visible():
     first = source('В 1987 году лагерь открыли.')
     rows = [first, deepcopy(first), source(first['snippet'], 'https://example.org/second'),

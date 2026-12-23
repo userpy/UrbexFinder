@@ -114,11 +114,11 @@ def _sentences(text):
                 yield clause
 
 
-def place_timeline(items: list[dict], *, today: date | None = None) -> list[dict]:
+def place_timeline(items: list[dict], *, today: date | None = None, place: dict | None = None) -> list[dict]:
     """Caller supplies only verified sources; preserve each claim's evidence."""
     today = today or date.today()
     events = {}
-    for item in items[:60]:
+    for item_index, item in enumerate(items[:60]):
         url = str(item.get('url') or '')
         key = source_key(url)
         if not key or item.get('verified') is False or item.get('verification_status', 'accepted') != 'accepted':
@@ -127,6 +127,8 @@ def place_timeline(items: list[dict], *, today: date | None = None) -> list[dict
         primary = identity if identity.get('source_key') == key else {}
         title = str(primary.get('title') or item.get('title') or 'Источник')
         texts = [primary.get('text'), item.get('snippet'), title]
+        if item_index == 0 and place:
+            texts.append(place.get('description'))
         for text in texts:
             for sentence in _sentences(str(text or '')[:8000]):
                 dates = list(_DATE.finditer(sentence))
