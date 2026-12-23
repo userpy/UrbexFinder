@@ -15,6 +15,84 @@ PLACE = {
 }
 
 
+def test_medik_primary_title_supplies_affiliation_without_claiming_ownership():
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    url = 'https://wikimapia.org/1919850/ru/'
+    title = 'Заброшенный дом культуры «Медик» Центральной клинической больницы (Москва)'
+    place = {'name': 'Заброшенный Дом культуры', 'latitude': 55.74312, 'longitude': 37.39691}
+    item = {'url': url, 'title': 'Дом культуры', 'page_identity': {
+        'source_key': source_key(url), 'title': title,
+        'latitude': 55.743128, 'longitude': 37.3970183,
+        'text': 'Трёхэтажное здание. Построено в 1962 году.',
+    }}
+    report = _verify_report({'items': [item]}, place)
+    claim, = report['place_facts']['organizations']
+    assert claim == {
+        'kind': 'affiliation', 'relationship': 'unspecified',
+        'source_title': title, 'source_url': url, 'source_date': None, 'excerpt': title,
+    }
+    assert report['timeline'][0]['date'] == '1962'
+    assert _refilter_report(report, place)['place_facts'] == report['place_facts']
+    item['page_identity']['latitude'] = 58
+    assert _verify_report({'items': [item]}, place)['place_facts']['organizations'] == []
+
+
+@pytest.mark.parametrize('title', [
+    'Дом культуры «Рассвет» завода «Салют»',
+    'ДК Центральной клинической больницы',
+    'Пионерский лагерь «Орбита» авиационного завода',
+])
+def test_primary_venue_titles_with_direct_organization_genitive(title):
+    url = 'https://example.org/place'
+    facts = place_facts(PLACE, [{'url': url, 'page_identity': {
+        'source_key': source_key(url), 'title': title,
+    }}])
+    claim, = facts['organizations']
+    assert claim['kind'] == 'affiliation'
+    assert claim['relationship'] == 'unspecified'
+
+
+@pytest.mark.parametrize('title', [
+    'Дом культуры «Медик» рядом с Центральной клинической больницей',
+    'Дом культуры «Медик» напротив Центральной клинической больницы',
+    'Дом культуры «Медик» у Центральной клинической больницы',
+    'Дом культуры «Медик» имени врача Центральной клинической больницы',
+    'Дом культуры «Музей завода»',
+    'Дом культуры «Медик» и здание Центральной клинической больницы',
+    'Дом культуры «Медик» Центральной клинической больницы?',
+    'Возможно, дом культуры «Медик» Центральной клинической больницы',
+])
+def test_nearby_organizations_dedications_and_uncertain_titles_are_not_affiliation(title):
+    url = 'https://example.org/place'
+    assert place_facts(PLACE, [{'url': url, 'page_identity': {
+        'source_key': source_key(url), 'title': title,
+    }}])['organizations'] == []
+
+
+def test_nominal_affiliation_requires_same_source_primary_title():
+    title = 'Дом культуры «Медик» Центральной клинической больницы'
+    url = 'https://example.org/place'
+    for metadata in [
+        {'title': title}, {'snippet': title}, {'query': title},
+        {'page_identity': {'source_key': 'example.org:/other', 'title': title}},
+    ]:
+        assert place_facts(PLACE, [{'url': url, **metadata}])['organizations'] == []
+
+
+def test_explicit_affiliation_in_primary_page_text_is_used_once_for_its_source():
+    url = 'https://example.org/place'
+    text = 'Лагерь принадлежал заводу «Салют».'
+    item = {'url': url, 'page_identity': {
+        'source_key': source_key(url), 'text': text,
+    }}
+    claim, = place_facts(PLACE, [item])['organizations']
+    assert (claim['kind'], claim['relationship'], claim['excerpt']) == ('affiliation', 'former', text)
+    assert place_facts(PLACE, [dict(item, snippet=text)])['organizations'] == [claim]
+    item['page_identity']['source_key'] = 'example.org:/other'
+    assert place_facts(PLACE, [item])['organizations'] == []
+
+
 @pytest.mark.parametrize('name', [PLACE['name'], 'Пионерский лагерь Гайдаровец ' * 8])
 def test_affiliation_question_preserves_geography_and_runs_in_first_pass(name):
     place = dict(PLACE, name=name)

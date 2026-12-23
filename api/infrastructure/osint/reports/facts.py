@@ -4,6 +4,7 @@ import re
 
 import infrastructure.osint.reports.assessment as _reports_assessment
 import infrastructure.osint.sources.profile as _sources_profile
+from infrastructure.osint.sources.identity import source_key
 
 
 _ALIAS_PATTERNS = (
@@ -41,6 +42,20 @@ _QUESTION_PATTERN = re.compile(r"\b(?:какой\s+организации|ком
 _UNCERTAIN_PATTERN = re.compile(
     r"\b(?:неизвест\w*|не\s+(?:извест\w*|установлен\w*|подтвержд[её]н\w*|принадлеж\w*)|"
     r"возможно|вероятно|предположительно|по\s+слухам)\b", re.I,
+)
+# A primary object heading can state affiliation without a verb:
+# «Дом культуры “Медик” Центральной клинической больницы».
+# Require a direct genitive organization after the venue/name; proximity,
+# dedications and search-result titles do not establish this relationship.
+_TITLE_AFFILIATION_PATTERN = re.compile(
+    r'^(?:(?:бывший|заброшенный|закрытый)\s+)?'
+    r'(?:дом\s+культуры|дворец\s+культуры|дк|клуб|санаторий|'
+    r'(?:(?:пионерский|детский|оздоровительный)\s+)*лагерь)\s+'
+    r'(?:(?:«[^»]+»|"[^"]+")\s+)?'
+    r'(?:[а-яё-]+(?:ой|ей|ого|его|ых|их)\s+){0,4}'
+    r'(?:больницы|поликлиники|завода|фабрики|комбината|предприятия|'
+    r'института|университета|министерства|управления|профсоюза)\b',
+    re.I,
 )
 
 
@@ -94,8 +109,14 @@ def place_facts(place: dict, items: list[dict]) -> dict:
 
     for item in items:
         url = str(item.get("url") or "")
-        title = str(item.get("title") or "Источник")
-        for sentence in _sentences(f"{title}. {item.get('snippet') or ''}"):
+        key = source_key(url)
+        identity = item.get('page_identity') or {}
+        primary = identity if key and identity.get('source_key') == key else {}
+        title = str(primary.get('title') or item.get("title") or "Источник")
+        title_sentences = _sentences(title)
+        sentences = [*title_sentences, *_sentences(item.get('snippet')),
+                     *_sentences(primary.get('text'))]
+        for sentence in sentences:
             for pattern in _ALIAS_PATTERNS:
                 match = pattern.search(sentence)
                 if not match:
@@ -113,7 +134,9 @@ def place_facts(place: dict, items: list[dict]) -> dict:
                     })
                 break
 
-            if (not _OWNERSHIP_PATTERN.search(sentence) or not url
+            title_affiliation = (bool(primary.get('title')) and sentence in title_sentences
+                                 and bool(_TITLE_AFFILIATION_PATTERN.match(sentence)))
+            if ((not _OWNERSHIP_PATTERN.search(sentence) and not title_affiliation) or not url
                     or '?' in sentence or _QUESTION_PATTERN.search(sentence)
                     or _UNCERTAIN_PATTERN.search(sentence)):
                 continue
@@ -126,7 +149,8 @@ def place_facts(place: dict, items: list[dict]) -> dict:
             )
             organizations.append({
                 "relationship": relationship,
-                "kind": _organization_kind(sentence),
+                "kind": "affiliation" if title_affiliation and not _OWNERSHIP_PATTERN.search(sentence)
+                        else _organization_kind(sentence),
                 "source_title": title,
                 "source_url": url,
                 "source_date": _source_date(item),

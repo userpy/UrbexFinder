@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/shared/api";
-import { PlaceTimeline, type TimelineEvent, type HistoryObservation } from "./timeline";
+import { PlaceTimeline, type TimelineEvent } from "./timeline";
 
-type History = { items: TimelineEvent[]; observations?: HistoryObservation[]; has_report: boolean; partial?: boolean };
+type History = { items: TimelineEvent[]; has_report: boolean; partial?: boolean };
 
 export function PlaceHistory({ placeId, revision }: {
   placeId: number;
@@ -42,7 +42,7 @@ export function PlaceHistory({ placeId, revision }: {
       {history && (history.has_report || history.items.length ? (
         <>
           {history.partial && <p className="muted">Отчёт собран частично. Обновите его, чтобы дополнить историю.</p>}
-          <PlaceTimeline events={history.items} observations={history.observations} />
+          <PlaceTimeline events={history.items} />
         </>
       ) : <p className="muted">Загрузите подробный отчёт, чтобы собрать события из истории места.</p>)}
     </section>

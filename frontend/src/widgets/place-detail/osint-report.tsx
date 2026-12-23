@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { StoredImage } from "./stored-image";
-import { PlaceTimeline, type TimelineEvent, type HistoryObservation } from "./timeline";
+import { PlaceTimeline, type TimelineEvent } from "./timeline";
 import { apiStream } from "@/shared/api";
 
 export type OsintItem = {
@@ -111,7 +111,6 @@ export type OsintReport = {
   assessment?: OsintAssessment;
   place_facts?: OsintPlaceFacts;
   timeline?: TimelineEvent[];
-  history_observations?: HistoryObservation[];
   cached?: boolean;
   updated_at?: string | null;
   partial?: boolean;
@@ -779,7 +778,7 @@ function OsintReportDialog({
               >
                 <History size={14} aria-hidden="true" />
                 История
-                <span>{(report.timeline?.length ?? 0) + (report.history_observations?.length ?? 0)}</span>
+                <span>{report.timeline?.length ?? 0}</span>
               </button>
             </div>
             {report.verification?.location && (
@@ -805,7 +804,7 @@ function OsintReportDialog({
                                 <span className="osint-fact-source">Указано в карточке</span>
                               ) : (
                                 <a href={fact.source_url} target="_blank" rel="noopener noreferrer">
-                                  {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
+                                  Источник: {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
                                 </a>
                               )}
                               {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
@@ -828,11 +827,8 @@ function OsintReportDialog({
                                 {fact.relationship === "former" ? "Ранее" : fact.relationship === "current" ? "На момент публикации" : "Период не уточнён"}
                               </span>
                               <a href={fact.source_url} target="_blank" rel="noopener noreferrer">
-                                {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
+                                Источник: {fact.source_title} <ExternalLink size={12} aria-hidden="true" />
                               </a>
-                              <span className="osint-fact-source">
-                                {fact.source_date ? `Дата источника: ${fact.source_date}` : "Дата источника не указана"}
-                              </span>
                               {fact.excerpt && <blockquote>{fact.excerpt}</blockquote>}
                             </li>
                           ))}
@@ -876,7 +872,7 @@ function OsintReportDialog({
               </div>
             )}
             {tab === "timeline" ? (
-              <PlaceTimeline events={report.timeline ?? []} observations={report.history_observations} />
+              <PlaceTimeline events={report.timeline ?? []} />
             ) : tab === "sources" ? (
               report.items.length === 0 ? (
                 <p className="muted">Подтверждённые источники об этом объекте не найдены.</p>

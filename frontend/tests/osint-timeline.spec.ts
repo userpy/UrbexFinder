@@ -34,7 +34,18 @@ test("saved history appears on the card without running a report and stays reada
   let reportRequests = 0;
   await page.route("**/osint-report*", (route) => {
     reportRequests++;
-    return route.fulfill({ json: { items: [], total: 0, timeline: events, cached: true } });
+    return route.fulfill({ json: {
+      items: [], total: 0, timeline: events, cached: true,
+      history_observations: [{
+        id: "visitor-comment",
+        title: "Сообщение посетителя",
+        excerpt: "Закрыто по данным посетителя.",
+        author: "Посетитель",
+        source_url: "https://example.org/comment",
+        source_title: "Комментарий",
+        evidence_type: "comment",
+      }],
+    } });
   });
   await page.route("**/places/42/timeline", (route) => route.fulfill({ json: {
     items: events, total: events.length, has_report: true,
@@ -43,7 +54,7 @@ test("saved history appears on the card without running a report and stays reada
   await page.goto("/?place=42");
   const history = page.getByRole("region", { name: "История места" });
   await expect(history.locator("time")).toHaveText(["1958", "В начале 1990-х"]);
-  await expect(history.getByRole("link", { name: "История лагеря" })).toHaveAttribute("href", "https://example.org/history");
+  await expect(history.getByRole("link", { name: "Источник: История лагеря" })).toHaveAttribute("href", "https://example.org/history");
   expect(reportRequests).toBe(0);
   await history.scrollIntoViewIfNeeded();
   expect(await history.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -52,6 +63,8 @@ test("saved history appears on the card without running a report and stays reada
   await dialog.getByRole("tab", { name: /История/ }).click();
   await expect(dialog.getByRole("tab", { name: /История/ })).toHaveAttribute("aria-selected", "true");
   await expect(dialog.locator("time")).toHaveText(["1958", "В начале 1990-х"]);
+  await expect(dialog.getByText("Сообщения посетителей")).toHaveCount(0);
+  await expect(dialog.getByText("Сообщение посетителя")).toHaveCount(0);
   await page.screenshot({ path: "/tmp/urbex-timeline-mobile.png", fullPage: true });
 });
 
