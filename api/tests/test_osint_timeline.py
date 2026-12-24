@@ -262,6 +262,35 @@ def test_ogonek_dated_comment_visits_keep_precision_authors_and_original_quotes(
     assert place_timeline([item]) == []
 
 
+def test_wikimapia_repair_comment_is_captured_as_dated_condition_observation():
+    url = 'https://wikimapia.org/19921484/ru/'
+    comment = (
+        '20.05.2020 Здание школы в состоянии вялотекущего ремонта. '
+        'Посмотреть только снаружи на саму архитектуру,внутри пустота и следы ремонта. '
+        '2 жилых дома частично обитаемы. Остальные здания заброшены и не используются.'
+    )
+    item = {
+        'url': url, 'title': 'Учебно-оздоровительный центр «Истра» - Полевшина',
+        'page_identity': {
+            'source_key': source_key(url),
+            'title': 'Учебно-оздоровительный центр «Истра» (Полевшина)',
+            'wikimapia_comments': [{
+                'id': '2', 'author': 'MAKAROVVV', 'text': comment,
+            }],
+        },
+    }
+
+    event, = place_timeline([item], today=TODAY)
+
+    assert (event['date'], event['precision'], event['kind'], event['title']) == (
+        '20.05.2020', 'day', 'condition_observation', 'Состояние на момент посещения',
+    )
+    assert event['excerpt'] == comment
+    assert event['author'] == 'MAKAROVVV'
+    assert event['sources'] == [{'url': url + '#comment-2',
+                                 'title': 'Учебно-оздоровительный центр «Истра» (Полевшина)'}]
+
+
 def test_dated_comment_with_year_suffix_and_time_spent_at_object_is_history():
     item = source('', 'https://wikimapia.org/6945798/ru/')
     text = (

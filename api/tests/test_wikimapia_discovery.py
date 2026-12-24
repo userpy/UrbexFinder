@@ -435,3 +435,71 @@ def test_unnamed_pool_requires_same_building_evidence(changes):
 def test_pool_footprint_cannot_replace_a_distinctive_name_or_containment(changes):
     row = _parse_tile(POOL_TILE, POOL_POINT)[0]
     assert not discovery._map_name_matches(dict(POOL, **changes), row)
+
+
+ISTRA = {
+    'id': 924, 'name': 'Учебный центр "Истра"',
+    'latitude': 55.966171, 'longitude': 36.855086,
+    'full_address': 'Полевшина, муниципальный округ Истра, Московская область',
+    'category': 'Заброшенные пионерские лагеря',
+}
+# Public object metadata and outline from Wikimapia, object 19921484.
+ISTRA_TILE = '0302310100033|0|7\n19921484|2832|368533587,368573070,559635308,559670736|9|44740,74363,46534|!Учебно-оздоровительный центр «Истра»|1|}ijheAovzviBuIoFvM_TuIoI_~@_TuIwZwQwEaSfAaSnUu`AwEod@pkAdzAng@go@fz@z`B~Y\n'
+
+
+def istra_gallery(row):
+    return [dict(photo(row['url']),
+                 image_url=f'https://photos.wikimapia.org/p/{path}_big.jpg',
+                 thumbnail_url=f'https://photos.wikimapia.org/p/{path}_75.jpg',
+                 page_identity={
+                     'source_key': row['source_key'],
+                     'title': 'Учебно-оздоровительный центр «Истра» (Полевшина)',
+                     'latitude': 55.9653022, 'longitude': 36.8553328,
+                 }) for path in ('00/03/43/96/15', '00/07/86/01/70',
+                                 '00/07/86/01/71', '00/07/86/01/72')]
+
+
+def test_istra_expanded_center_name_adds_wikimapia_to_existing_vk_gallery(monkeypatch):
+    import json
+    import infrastructure.osint.photos.source_gallery as galleries
+    from infrastructure.osint.reports.verification import _refilter_report
+
+    row = _parse_tile(ISTRA_TILE, discovery.coordinates(ISTRA))[0]
+    assert 97 < row['distance'] < 100
+    images = istra_gallery(row)
+    vk = {'engine': 'vk', 'image_url': 'https://sun9.userapi.com/istra.jpg',
+          'source_url': 'https://vk.com/album-97053640_272511484'}
+    monkeypatch.setattr(galleries, '_linked_photos', lambda *args, **kwargs: [vk])
+    monkeypatch.setattr(discovery, 'nearby_places', lambda place: [row])
+    monkeypatch.setattr(discovery, 'wikimapia_photos_for_links', lambda *args: deepcopy(images))
+    monkeypatch.setattr(discovery, '_search', lambda *args: pytest.fail('Map identifies the centre'))
+    original = deepcopy(ISTRA)
+    result = source_photos(ISTRA, search_url='http://search')
+    assert vk in result
+    wiki = [p for p in result if p['engine'] == 'wikimapia']
+    assert len(wiki) == 4
+    assert {p['image_url'] for p in wiki} == {p['image_url'] for p in images}
+    report = {'photos': wiki}
+    for _ in range(3):
+        report = _refilter_report(json.loads(json.dumps(report)), ISTRA)
+        assert report['photos_total'] == 4
+        assert report['confirmed_total'] == 1
+    assert ISTRA == original
+
+
+@pytest.mark.parametrize('changes', [
+    {'title': 'Учебно-оздоровительный центр «Волна» (Полевшина)'},
+    {'title': 'Учебно-оздоровительный центр «Истра 2» (Полевшина)'},
+    {'title': 'Оздоровительный центр «Истра» (Полевшина)'},
+    {'title': 'Жилой комплекс «Истра» (Полевшина)'},
+    {'title': 'Дом директора учебно-оздоровительного центра «Истра»'},
+    {'latitude': 55.963},
+    {'latitude': None},
+    {'address': 'Полевшина, Тульская область'},
+    {'source_key': 'wikimapia.org:999'},
+])
+def test_training_center_name_never_overrides_missing_or_conflicting_evidence(changes):
+    row = _parse_tile(ISTRA_TILE, discovery.coordinates(ISTRA))[0]
+    image = istra_gallery(row)[0]
+    image['page_identity'].update(changes)
+    assert discovery.verify_report({'photos': [image]}, ISTRA, [])['photos'] == []

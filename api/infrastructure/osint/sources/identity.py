@@ -1,6 +1,6 @@
 """Deterministic identification of UrbexFinder sources and photo galleries.
 
-v28. Shared source and photo identity verification.
+v29. Shared source and photo identity verification.
 
 Contextual name + locality matches are review-only, not verified sources.
 
@@ -21,7 +21,7 @@ import re
 from infrastructure.osint.sources.profile import PlaceProfile, build_place_profile, normalized, _words, kinds, name_cues, words_present, address_parts, locality_cues, settlement_cues, coordinates, radio_center_numbers, institution_codes as _institution_codes
 from infrastructure.osint.providers.wikimapia_geometry import contains_point, polygon_points
 
-VERSION = 28
+VERSION = 29
 
 # Names common to many sites must not be accepted without a precise cue.
 _COMMON_NAMES = set("""
@@ -250,6 +250,14 @@ def _same_named_sanatorium(name: str, title: str) -> bool:
     return card_words == page_words
 
 
+def _same_named_training_center(name: str, title: str) -> bool:
+    """Match short/expanded centre labels only with independently close coordinates."""
+    pattern = r'^учебн(?:ый|о[\s-]+оздоровительный)\s+центр\s+[«"„“]([^»"“”]+)[»"“”]'
+    card = re.search(pattern + r'\s*$', normalized(name))
+    page = re.search(pattern + r'(?:\s*\([^()]+\))?\s*$', normalized(title))
+    return bool(card and page and name_cues(card[1]) and _words(card[1]) == _words(page[1]))
+
+
 def _is_vk_group_url(url: str) -> bool:
     try:
         from infrastructure.osint.providers.urls import is_vk_group_url
@@ -381,6 +389,11 @@ def verify_source(place, source, reference_urls=(), *, profile: PlaceProfile | N
             and _same_named_sanatorium(place_name, title)):
         return Decision("accepted", ("Совпали название санатория, координаты и тип объекта",),
                         ("name", "coordinates", "type"))
+    if (metres is not None and metres <= 100
+            and _is_dedicated_catalog_object(key)
+            and _same_named_training_center(place_name, title)):
+        return Decision("accepted", ("Совпали название учебного центра и координаты объекта",),
+                        ("name", "coordinates"))
 
     cues = name_cues(place_name)
     same_name = words_present(cues, title)
