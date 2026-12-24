@@ -24,12 +24,11 @@ def message_stub(text='/start'):
     return SimpleNamespace(text=text, from_user=SimpleNamespace(id=1001, full_name='Test'), answer=AsyncMock())
 
 
-async def test_main_menu_starts_with_location_request():
-    db = SimpleNamespace(users=SimpleNamespace(get_user_role=AsyncMock(return_value=None)))
+@pytest.mark.parametrize('role', [None, 'admin'])
+async def test_main_menu_contains_only_places_and_help(role):
+    db = SimpleNamespace(users=SimpleNamespace(get_user_role=AsyncMock(return_value=role)))
     kb = await get_help_btn(message_stub(), db)
-    assert kb.keyboard[0][0].text == '📍 Места рядом'
-    assert kb.keyboard[0][0].request_location is True
-    assert any(b.text == '🏭 Покинутые места' for row in kb.keyboard for b in row)
+    assert [[b.text for b in row] for row in kb.keyboard] == [['🏭 Покинутые места', '💡 Помощь']]
 
 
 @pytest.mark.parametrize('payload', ['place_0', 'place_-1', 'place_abc', 'place_2147483648', 'place_1 extra'])
@@ -96,7 +95,7 @@ async def test_router_start_and_place_links_escape_social_input_and_location_wor
         assert await state.get_state() is None
         sent = bot.session.make_request.call_args.args[1]
         assert 'Найдите заброшенные' in sent.text
-        assert sent.reply_markup.keyboard[0][0].request_location
+        assert [[b.text for b in row] for row in sent.reply_markup.keyboard] == [['🏭 Покинутые места', '💡 Помощь']]
         await send(location=Location(latitude=55.75, longitude=37.62))
         listing.assert_awaited_once()
         assert await state.get_state() == places.PlacesState.industrial_and_abandoned_places.state
