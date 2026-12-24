@@ -6,8 +6,8 @@ from typing import Optional, TypedDict
 from loguru import logger
 from urbex_shared.catalog import published_filter
 from urbex_shared.domain import NONEXISTENT_HIDE_THRESHOLD, hidden_by_reports
-from sqlalchemy import case, delete, func, select, update, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import case, delete, func, select, update, text, bindparam, Integer
+from sqlalchemy.dialects.postgresql import insert, ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from application.social_ports import CancelReportResult, ReportResult
@@ -796,12 +796,16 @@ class PlacesRepository:
         if not ids:
             return {"total": 0, "items": []}
 
+        # A single array avoids asyncpg's parameter limit and a huge CASE for
+        # searches exceeding 10k matches. Preserve ES order within categories.
+        matches = func.unnest(bindparam('search_ids', list(dict.fromkeys(ids)), type_=ARRAY(Integer))).table_valued(
+            'id', with_ordinality='rank').render_derived(name='search_matches')
         async with self.async_session() as session:
             if location is not None:
                 total = await session.scalar(
                     select(func.count())
                     .select_from(PlaceModel)
-                    .where(PlaceModel.id.in_(ids))
+                    .join(matches, PlaceModel.id == matches.c.id)
                     .where(PlaceModel.latitude.isnot(None))
                     .where(PlaceModel.longitude.isnot(None))
                     .where(self._visible_places_filter())
@@ -819,29 +823,24 @@ class PlacesRepository:
                 dist = 6371 * func.acos(func.least(1.0, func.greatest(-1.0, cosine)))
                 stmt = (
                     select(PlaceModel, dist.label("distance_km"))
-                    .where(PlaceModel.id.in_(ids))
+                    .join(matches, PlaceModel.id == matches.c.id)
                     .where(PlaceModel.latitude.isnot(None))
                     .where(PlaceModel.longitude.isnot(None))
                     .where(self._visible_places_filter())
                     .order_by(dist.asc(), self._category_priority(), PlaceModel.id.asc())
                 )
             else:
-                ordering = case(
-                    {place_id: index for index, place_id in enumerate(ids)},
-                    value=PlaceModel.id,
-                    else_=len(ids),
-                )
                 total = await session.scalar(
                     select(func.count())
                     .select_from(PlaceModel)
-                    .where(PlaceModel.id.in_(ids))
+                    .join(matches, PlaceModel.id == matches.c.id)
                     .where(self._visible_places_filter())
                 )
                 stmt = (
                     select(PlaceModel)
-                    .where(PlaceModel.id.in_(ids))
+                    .join(matches, PlaceModel.id == matches.c.id)
                     .where(self._visible_places_filter())
-                    .order_by(self._category_priority(), ordering)
+                    .order_by(self._category_priority(), matches.c.rank)
                 )
 
             if limit is not None:

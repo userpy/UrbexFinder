@@ -19,6 +19,7 @@ import {
   Category,
   CategoryIcon,
   SearchLocation,
+  PlaceSuggestion,
 } from "@/entities/place";
 import { api, Page } from "@/shared/api";
 import type { FeatureCollection, Point } from "geojson";
@@ -78,6 +79,21 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
   const [locality, setLocality] = useState<SearchLocation | null>(null);
   const [locations, setLocations] = useState<SearchLocation[]>([]);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [suggestedPlaces, setSuggestedPlaces] = useState<PlaceSuggestion[]>([]);
+  const [suggestionsQuery, setSuggestionsQuery] = useState("");
+  const [suggestionsError, setSuggestionsError] = useState("");
+  const objectSuggestions = useMemo(() => {
+    const items = new Map<number, PlaceSuggestion>();
+    if (query === suggestionsQuery)
+      suggestedPlaces.forEach((place) => items.set(place.id, place));
+    if (query === resolvedQuery && !loading)
+      places.forEach((place) => {
+        // Keep description excerpts for full-text matches, including ones that
+        // also appeared in the name completion response.
+        items.set(place.id, place);
+      });
+    return [...items.values()].slice(0, 5);
+  }, [query, suggestionsQuery, suggestedPlaces, resolvedQuery, loading, places]);
   const selectedBounds = useMemo<[number, number, number, number] | undefined>(
     () =>
       selected
@@ -129,6 +145,31 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
       abort.abort();
     };
   }, [query, retry]);
+  useEffect(() => {
+    const abort = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const result = query.trim().length >= 2
+          ? await api<{ items: PlaceSuggestion[] }>(
+              `/search/suggestions?${new URLSearchParams({ q: query })}`,
+              { signal: abort.signal },
+            )
+          : { items: [] };
+        if (abort.signal.aborted) return;
+        setSuggestedPlaces(result.items);
+        setSuggestionsError("");
+      } catch {
+        if (abort.signal.aborted) return;
+        setSuggestedPlaces([]);
+        setSuggestionsError("Не удалось загрузить подсказки названий");
+      }
+      setSuggestionsQuery(query);
+    }, query.trim() ? 300 : 0);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [query, retry, catalogRevision]);
   const [zoom, setZoom] = useState(9),
     [mapData, setMapData] = useState<
       FeatureCollection<Point> & { total: number }
@@ -301,6 +342,7 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
                   setQuery("");
                   setLocality(null);
                   setLocations([]);
+                  setSuggestedPlaces([]);
                   setLoading(true);
                   setPage(1);
                   searchInput.current?.focus();
@@ -315,13 +357,12 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
                 className="search-suggestions"
                 aria-label="Варианты поиска"
               >
-                {loading ||
-                query !== resolvedQuery ||
-                (!locations.length && (locality || !places.length)) ? (
+                {(loading || query !== resolvedQuery || query !== suggestionsQuery) &&
+                !objectSuggestions.length ? (
                   <p role="status">Ищем</p>
                 ) : (
                   <>
-                    {locations.length
+                    {query === resolvedQuery && locations.length
                       ? locations.map((location) => (
                           <button
                             type="button"
@@ -347,8 +388,8 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
                       : null}
                     {!locality && (
                       <>
-                        {places.length
-                          ? places.slice(0, 5).map((place) => (
+                        {objectSuggestions.length
+                          ? objectSuggestions.map((place) => (
                               <button
                                 type="button"
                                 key={place.id}
@@ -391,6 +432,9 @@ export function Explorer({ initialPlaceId }: { initialPlaceId?: string }) {
                             ))
                           : null}
                       </>
+                    )}
+                    {!locations.length && !objectSuggestions.length && (
+                      <p role="status">{suggestionsError || "Ничего не найдено"}</p>
                     )}
                   </>
                 )}

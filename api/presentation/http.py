@@ -104,6 +104,11 @@ async def places(ctx: Ctx, params: Annotated[Search, Query()]):
     return await ctx[0].places.search(params.filters())
 
 
+@router.get('/search/suggestions')
+async def suggestions(ctx: Ctx, q: str = Query('', max_length=200)):
+    return await ctx[0].places.suggestions(q)
+
+
 @router.get('/map')
 async def map_points(ctx: Ctx, params: Annotated[Search, Query()]):
     if not params.bbox:

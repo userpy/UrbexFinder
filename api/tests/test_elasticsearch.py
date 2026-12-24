@@ -3,6 +3,90 @@ from fastapi.testclient import TestClient
 from conftest import register, PLACE
 
 
+def test_shared_search_cross_fields_layout_aliases_and_exact_title(client):
+    factory = insert(client.app, 'Старый завод')
+    tower = insert(client.app, 'Водонапорная башня')
+    manor = insert(client.app, 'Усадьба Липки')
+    insert(client.app, 'Парк усадьбы Липки', 'Усадьба Липки. Усадьба Липки.')
+    english = insert(client.app, 'Factory')
+    with client.app.state.engine.begin() as c:
+        c.execute(text("UPDATE places SET full_address='Тула, Заводская улица', region='Тульская область' WHERE id=:id"), {'id': factory})
+        c.execute(text("UPDATE places SET full_address='Санкт-Петербург, улица Мира', region='Санкт-Петербург' WHERE id=:id"), {'id': tower})
+    for query, expected in (
+        ('завод Тула', factory), ('pfdjl Тула', factory),
+        ('водонапорка СПб', tower), ('водонапорка Питер', tower),
+        ('УСАДЬБА ЛИПКИ', manor), ('ecflm,f липки', manor), ('Factory', english),
+    ):
+        response = client.get('/api/places', params={'q': query})
+        assert response.status_code == 200, response.text
+        assert response.json()['items'][0]['id'] == expected, query
+    # Expansions must respect the selected field and geographic filters.
+    assert client.get('/api/places', params={'q': 'завод Тула', 'search_in': 'name'}).json()['total'] == 0
+    assert client.get('/api/places', params={'q': 'водонапорка', 'bbox': '10,10,11,11'}).json()['total'] == 0
+
+
+def test_name_suggestions_complete_prefix_and_preserve_original_query(client):
+    tower = insert(client.app, 'Водонапорная башня')
+    english = insert(client.app, 'Factory')
+    for query, expected in [('водонап', tower), ('баш', tower), ('djljyfg', tower), ('водонапорка', tower), ('Fact', english)]:
+        response = client.get('/api/search/suggestions', params={'q': query})
+        assert response.status_code == 200, response.text
+        assert response.json()['items'][0]['id'] == expected, query
+        assert set(response.json()['items'][0]) == {'id', 'name', 'region', 'full_address'}
+    assert client.get('/api/search/suggestions?q=в').json() == {'items': []}
+    assert client.get('/api/search/suggestions?q=несуществующееназвание').json() == {'items': []}
+
+
+def test_suggestions_continue_past_stale_hidden_candidates(client, monkeypatch):
+    with client.app.state.engine.begin() as c:
+        c.execute(text("""INSERT INTO places(name,description,latitude,longitude,category_id,status)
+            SELECT 'Водонапорная башня', 'Место', 55.75, 37.62, 1, 'published'
+            FROM generate_series(1,60)"""))
+    search = client.app.state.search
+    search.sync()
+    with client.app.state.engine.begin() as c:
+        c.execute(text("UPDATE places SET status='pending' WHERE id<=25"))
+        c.execute(text("UPDATE places SET nonexistent_reports_count=10 WHERE id>25 AND id<=55"))
+    monkeypatch.setattr(search, 'sync', lambda: 0)
+    result = client.get('/api/search/suggestions?q=водонап').json()
+    assert [item['id'] for item in result['items']] == list(range(56, 61))
+
+
+def test_legacy_index_upgrade_backfills_even_after_interrupted_sync(client, monkeypatch):
+    import pytest
+    from domain.rules import DomainError
+    from urbex_shared.search import SCHEMA_VERSION
+    place_id = insert(client.app, 'Водонапорная башня')
+    search = client.app.state.search
+    legacy = {'mappings': {'dynamic': 'strict', '_meta': {'owner': 'urbex'}, 'properties': {
+        'id': {'type': 'integer'},
+        **{field: {'type': 'text', 'analyzer': 'russian'} for field in
+           ('name', 'description', 'full_address', 'region', 'category')},
+    }}}
+    with search.client() as es:
+        assert es.put('/'+search.index, json=legacy).is_success
+        assert es.put(f'/{search.index}/_doc/{place_id}', json={'id': place_id, 'name': 'Водонапорная башня'}, params={'refresh': 'true'}).is_success
+    with client.app.state.engine.begin() as c:
+        c.execute(text('DELETE FROM web_search_outbox'))
+    original = search.request
+    def interrupt_bulk(es, method, path, **kwargs):
+        if path == '/_bulk':
+            raise DomainError('Simulated outage', 503)
+        return original(es, method, path, **kwargs)
+    monkeypatch.setattr(search, 'request', interrupt_bulk)
+    with pytest.raises(DomainError):
+        search.sync()
+    with search.client() as es:
+        assert es.get(f'/{search.index}/_mapping').json()[search.index]['mappings']['_meta'] == {'owner': 'urbex'}
+    monkeypatch.setattr(search, 'request', original)
+    assert search.sync() == 1
+    assert client.get('/api/search/suggestions?q=водонап').json()['items'][0]['id'] == place_id
+    with search.client() as es:
+        assert es.get(f'/{search.index}/_mapping').json()[search.index]['mappings']['_meta'] == {
+            'owner': 'urbex', 'urbex_search_version': SCHEMA_VERSION,
+        }
+
+
 def insert(app, name, description='Историческое место', **extra):
     values = dict(name=name, description=description, status='published', latitude=55.75, longitude=37.62, category_id=1, **extra)
     with app.state.engine.begin() as c:

@@ -143,3 +143,6 @@ class PlacesService:
 
     async def locations(self, query):
         return await self.repo.locations(query)
+
+    async def suggestions(self, query):
+        return await self.repo.suggestions(query)

@@ -1,34 +1,15 @@
-from elasticsearch import AsyncElasticsearch
+from elasticsearch import AsyncElasticsearch, ElasticsearchException
 from elasticsearch.helpers import async_bulk, async_scan
 from loguru import logger
 
 from infrastructure.db.PgDb import AsyncDatabase
+from urbex_shared.search import INDEX_BODY, PAGE_SIZE, search_document, search_page, search_query
 
 
 DEFAULT_INDEX_NAME = "urbex_places_v1"
 LEGACY_INDEX_NAME = "places"
 BATCH_SIZE = 500
 
-# Keep in sync with api/infrastructure/search/elasticsearch.py INDEX_BODY.
-INDEX_BODY = {
-    "settings": {"number_of_shards": 1, "number_of_replicas": 0},
-    "mappings": {
-        "dynamic": "strict",
-        "properties": {
-            "id": {"type": "integer"},
-            **{
-                field: {"type": "text", "analyzer": "russian"}
-                for field in (
-                    "name",
-                    "description",
-                    "full_address",
-                    "region",
-                    "category",
-                )
-            },
-        },
-    },
-}
 
 
 def _create_client(
@@ -37,7 +18,7 @@ def _create_client(
     es_password,
 ) -> AsyncElasticsearch:
     if es_password:
-        return AsyncElasticsearch(es_url, basic_auth=(es_user, es_password))
+        return AsyncElasticsearch(es_url, http_auth=(es_user, es_password))
     return AsyncElasticsearch(es_url)
 
 
@@ -61,14 +42,7 @@ class ElasticPlacesIndexer:
                 "_op_type": "index",
                 "_index": self.index,
                 "_id": row["id"],
-                "_source": {
-                    "id": row["id"],
-                    "name": row["name"],
-                    "description": row.get("description"),
-                    "category": row.get("category"),
-                    "full_address": row.get("full_address"),
-                    "region": row.get("region") or "Не указан",
-                },
+                "_source": search_document(row),
             }
 
     async def reindex(self):
@@ -80,6 +54,7 @@ class ElasticPlacesIndexer:
             await self.es.indices.create(index=self.index, body=INDEX_BODY)
             logger.info(f"Created index '{self.index}'")
         else:
+            await self.es.indices.put_mapping(index=self.index, body=INDEX_BODY["mappings"])
             logger.info(f"Index '{self.index}' already exists")
 
         indexed_count = 0
@@ -158,52 +133,32 @@ class ElasticPlacesIndexer:
         return len(stale_ids)
 
     async def search_place_ids(self, query: str) -> list[int]:
-        """
-        Ищет в Elasticsearch места по ключевому слову и возвращает только id
-        """
-        resp = await self.es.search(
-            index=self.index,
-            body={
-              "_source": ["id"],
-              "size": 1000,
-              "query": {
-                "bool": {
-                  "should": [
-                    {
-                      "multi_match": {
-                        "query": query,
-                        "type": "phrase",
-                        "fields": ["name^6", "full_address^3", "region^2"],
-                        "slop": 3
-                      }
-                    },
-                    {
-                      "multi_match": {
-                        "query": query,
-                        "type": "cross_fields",
-                        "fields": ["name^4", "full_address^2", "region^2", "description", "category"],
-                        "operator": "and"
-                      }
-                    },
-                    {
-                      "multi_match": {
-                        "query": query,
-                        "type": "best_fields",
-                        "fields": ["name^3", "full_address^2", "region^2", "description", "category"],
-                        "operator": "and",
-                        "fuzziness": "AUTO",
-                        "prefix_length": 2
-                      }
-                    }
-                  ],
-                  "minimum_should_match": 1
-                }
-              }
-            }
-        )
-
-        ids = [hit["_source"]["id"] for hit in resp["hits"]["hits"]]
-        return ids
+        """Return every ranked match; PostgreSQL applies visibility and location."""
+        if not query.strip():
+            return []
+        clause = search_query(query)
+        opened = await self.es.open_point_in_time(index=self.index, keep_alive="1m")
+        pit = opened["id"]
+        ids, after = [], None
+        try:
+            while True:
+                result = await self.es.search(body=search_page(clause, pit, after))
+                pit = result.get("pit_id", pit)
+                if result.get("timed_out") or result.get("_shards", {}).get("failed", 0):
+                    raise RuntimeError("Поиск временно недоступен. Попробуйте позже.")
+                hits = result["hits"]["hits"]
+                if not hits:
+                    break
+                ids.extend(int(hit["_id"]) for hit in hits)
+                after = hits[-1]["sort"]
+                if len(hits) < PAGE_SIZE:
+                    break
+            return ids
+        finally:
+            try:
+                await self.es.close_point_in_time(body={"id": pit})
+            except ElasticsearchException:
+                logger.warning("Could not close search PIT; it will expire automatically")
 
     async def close(self):
         """Закрывает соединение с Elasticsearch"""

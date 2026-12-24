@@ -10,7 +10,7 @@ from domain.rules import DomainError
 
 @asynccontextmanager
 async def request_context(request):
-    if (request.method == 'GET' and request.url.path in {'/api/places', '/api/map', '/api/admin/places'}
+    if (request.method == 'GET' and request.url.path in {'/api/places', '/api/map', '/api/admin/places', '/api/search/suggestions'}
             and request.query_params.get('q', '').strip()):
         # Synchronize before acquiring the request's DB connection, avoiding
         # nested pool acquisition when many searches arrive simultaneously.

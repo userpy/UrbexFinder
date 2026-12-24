@@ -32,6 +32,25 @@ async def _create_place(
     return place_id
 
 
+async def test_large_search_ids_preserve_order_and_visibility_without_parameter_limit(database):
+    async with database.engine.begin() as connection:
+        await connection.execute(text("""INSERT INTO places(name,latitude,longitude,status)
+            SELECT 'Башня '||n, 55.75, 37.62, 'published' FROM generate_series(1,12000) n"""))
+        await connection.execute(text("UPDATE places SET status='pending' WHERE id=12000"))
+        await connection.execute(text("UPDATE places SET nonexistent_reports_count=10 WHERE id=11999"))
+    ids = list(range(12000, 0, -1))
+    result = await database.places.get_places_by_ids(ids, limit=3)
+    assert result['total'] == 11998
+    assert [row['id'] for row in result['items']] == [11998, 11997, 11996]
+    result = await database.places.get_places_by_ids(ids, limit=3, offset=11997)
+    assert [row['id'] for row in result['items']] == [1]
+    nearby = await database.places.get_places_by_ids(
+        ids, limit=3, location={'latitude': 55.75, 'longitude': 37.62},
+    )
+    assert nearby['total'] == 11998
+    assert [row['id'] for row in nearby['items']] == [1, 2, 3]
+
+
 async def test_rating_lifecycle_recalculates_place_stats(
     database: AsyncDatabase,
 ):

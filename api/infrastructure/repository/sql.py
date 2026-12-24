@@ -304,6 +304,31 @@ class SqlRepository:
     async def locations(self, query):
         return await resolve_locations(self.session, query)
 
+    async def suggestions(self, query):
+        if len(query.strip()) < 2:
+            return {'items': []}
+        if self.text_search is None:
+            raise DomainError('Поисковый сервис не настроен', 503)
+        batches = self.text_search.id_batches(query, 'name', autocomplete=True, page_size=50)
+        items = []
+        try:
+            while len(items) < 5:
+                ids = await run_in_threadpool(next, batches, None)
+                if not ids:
+                    break
+                matches = func.unnest(bindparam('suggestion_ids', ids, type_=ARRAY(Integer))).table_valued(
+                    'id', with_ordinality='rank').render_derived(name='suggestion_matches')
+                rows = (await self.session.execute(
+                    select(Place.id, Place.name, Place.region, Place.full_address)
+                    .join(matches, Place.id == matches.c.id)
+                    .where(*self.search_conditions({}))
+                    .order_by(matches.c.rank).limit(5 - len(items))
+                )).mappings()
+                items.extend(dict(row) for row in rows)
+        finally:
+            await run_in_threadpool(batches.close)
+        return {'items': items}
+
     async def search_matches(self, filters):
         query = filters.get('q', '').strip()
         if not query:

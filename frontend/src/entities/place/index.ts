@@ -67,3 +67,7 @@ export type SearchLocation = {
   count: number;
   source: "catalog";
 };
+
+export type PlaceSuggestion = Pick<Place, "id" | "name" | "region" | "full_address"> & {
+  description?: string | null;
+};

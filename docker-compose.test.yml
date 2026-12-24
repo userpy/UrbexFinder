@@ -18,6 +18,7 @@ services:
     profiles:
     - api
     - e2e
+    - bot
   test-db:
     image: postgis/postgis:15-3.5
     environment:
@@ -128,12 +129,15 @@ services:
       POSTGRES_HOST: bot-test-db
       POSTGRES_PORT: 5432
       URBEX_TEST_AMQP_URL: amqp://test:test@bot-test-rabbitmq:5672/urbex-celery-test
+      URBEX_TEST_ELASTICSEARCH_URL: http://test-elasticsearch:9200
     depends_on:
       bot-test-db:
         condition: service_healthy
       bot-test-migrations:
         condition: service_completed_successfully
       bot-test-rabbitmq:
+        condition: service_healthy
+      test-elasticsearch:
         condition: service_healthy
     volumes:
     - ./bot:/app

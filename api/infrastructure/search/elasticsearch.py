@@ -9,16 +9,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from domain.rules import DomainError
-
-TEXT_FIELDS = ['name^6', 'full_address^3', 'region^2', 'category^2', 'description']
-INDEX_BODY = {
-    'settings': {'number_of_shards': 1, 'number_of_replicas': 0},
-    'mappings': {'dynamic': 'strict', 'properties': {
-        'id': {'type': 'integer'},
-        **{field: {'type': 'text', 'analyzer': 'russian'} for field in
-           ('name', 'description', 'full_address', 'region', 'category')},
-    }},
-}
+from urbex_shared.search import INDEX_BODY, SCHEMA_VERSION, PAGE_SIZE, search_document, search_page, search_query
 
 
 class ElasticSearch:
@@ -52,10 +43,17 @@ class ElasticSearch:
             response = client.head('/'+self.index)
             if response.status_code == 404:
                 self.request(client, 'PUT', '/'+self.index, json=INDEX_BODY)
-                # Also recover from an index/volume being lost after successful sync.
-                connection.execute(text('INSERT INTO web_search_outbox(place_id) SELECT id FROM places ON CONFLICT DO NOTHING'))
+                meta = {}
             else:
                 response.raise_for_status()
+                mappings = self.request(client, 'GET', f'/{self.index}/_mapping')
+                meta = mappings[self.index]['mappings'].get('_meta', {})
+            if meta.get('urbex_search_version', 0) < SCHEMA_VERSION:
+                # Add fields in place. Mark completion only AFTER the backfill;
+                # an interrupted transaction must enqueue every document again.
+                self.request(client, 'PUT', f'/{self.index}/_mapping', json=INDEX_BODY['mappings'])
+                connection.execute(text('INSERT INTO web_search_outbox(place_id) SELECT id FROM places ON CONFLICT DO NOTHING'))
+                return dict(meta, urbex_search_version=SCHEMA_VERSION)
         except httpx.HTTPError:
             raise DomainError('Поиск временно недоступен. Попробуйте позже.', 503) from None
 
@@ -72,7 +70,7 @@ class ElasticSearch:
                 connection.execute(text('SELECT pg_advisory_xact_lock(739130067)'))
             except OperationalError:
                 raise DomainError('Поисковый индекс обновляется. Попробуйте позже.', 503) from None
-            self.ensure_index(client, connection)
+            upgraded_meta = self.ensure_index(client, connection)
             while True:
                 rows = connection.execute(text('''SELECT q.place_id, q.revision, p.id,
                     p.name, p.description, p.full_address, p.region, p.category,
@@ -87,8 +85,7 @@ class ElasticSearch:
                     action = 'index' if public else 'delete'
                     lines.append(json.dumps({action: {'_index': self.index, '_id': str(row['place_id'])}}))
                     if public:
-                        lines.append(json.dumps({key: row[key] for key in
-                            ('id','name','description','full_address','region','category')}, ensure_ascii=False))
+                        lines.append(json.dumps(search_document(row), ensure_ascii=False))
                 result = self.request(client, 'POST', '/_bulk', content=('\n'.join(lines)+'\n').encode(),
                     headers={'Content-Type': 'application/x-ndjson'}, params={'refresh': 'true'})
                 if len(result.get('items', [])) != len(rows):
@@ -100,39 +97,34 @@ class ElasticSearch:
                 connection.execute(text('DELETE FROM web_search_outbox WHERE place_id=:place_id AND revision=:revision'),
                     [{'place_id': r['place_id'], 'revision': r['revision']} for r in rows])
                 processed += len(rows)
+            if upgraded_meta is not None:
+                self.request(client, 'PUT', f'/{self.index}/_mapping', json={'_meta': upgraded_meta})
         return processed
 
     def ids(self, query, search_in='all'):
-        fields = {'name': ['name'], 'address': ['full_address', 'region'], 'description': ['description']}.get(search_in, TEXT_FIELDS)
+        return [id for batch in self.id_batches(query, search_in) for id in batch]
+
+    def id_batches(self, query, search_in='all', *, autocomplete=False, page_size=PAGE_SIZE):
         # PIT + search_after reads every match, including beyond ES's 10k window.
-        # Only IDs leave ES; PostgreSQL performs final filtering and pagination.
+        # Consumers may stop early after enough PostgreSQL-visible suggestions.
+        if not query.strip():
+            return
+        clause = search_query(query, search_in, autocomplete=autocomplete)
         with self.client() as client:
             pit = self.request(client, 'POST', f'/{self.index}/_pit', params={'keep_alive': '1m'})['id']
-            ids, after = [], None
+            after = None
             try:
                 while True:
-                    body = {
-                        'size': 1000, '_source': False, 'track_total_hits': False,
-                        'pit': {'id': pit, 'keep_alive': '1m'},
-                        'sort': [{'_score': 'desc'}, {'id': 'asc'}],
-                        'query': {'bool': {'minimum_should_match': 1, 'should': [
-                            {'multi_match': {'query': query, 'fields': fields, 'type': 'phrase', 'boost': 3}},
-                            {'multi_match': {'query': query, 'fields': fields, 'operator': 'and',
-                                             'fuzziness': 'AUTO', 'prefix_length': 1}},
-                        ]}},
-                    }
-                    if after is not None:
-                        body['search_after'] = after
+                    body = search_page(clause, pit, after, size=page_size)
                     result = self.request(client, 'POST', '/_search', json=body)
                     pit = result.get('pit_id', pit)
                     hits = result['hits']['hits']
                     if not hits:
                         break
-                    ids.extend(int(hit['_id']) for hit in hits)
+                    yield [int(hit['_id']) for hit in hits]
                     after = hits[-1]['sort']
-                    if len(hits) < 1000:
+                    if len(hits) < page_size:
                         break
-                return ids
             finally:
                 try:
                     client.request('DELETE', '/_pit', json={'id': pit})
