@@ -10,8 +10,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.enums import ParseMode
 
+from presentation.handlers.keyboards.simple_row import keyboard_adapter_geo
 from presentation.handlers.keyboards.help import get_help_btn
-from presentation.handlers.enums.resources import Resources
 from presentation.places_view import PlacesView
 from infrastructure.db.PgDb import AsyncDatabase
 from infrastructure.db.EasticSearch import ElasticPlacesIndexer
@@ -33,8 +33,8 @@ class PlacesState(StatesGroup):
 
 
 # Хэндлер команды / кнопки "Покинутые места"
-@router.message(F.text == PlacesText.ABANDONED_PLACES.value)
-@router.message(Command("industrial_and_abandoned_places"))
+@router.message(State(None), F.text == PlacesText.ABANDONED_PLACES.value)
+@router.message(State(None), Command("industrial_and_abandoned_places"))
 @catch_handler_errors()
 @track_handler
 async def cmd_industrial_and_abandoned_places(
@@ -42,7 +42,6 @@ async def cmd_industrial_and_abandoned_places(
 ):
     logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}):"
                 f" {message.text}")
-    await state.clear()
     start_slice = 0
     await state.update_data(callback_data=f"num_back_{start_slice}")
 
@@ -61,19 +60,17 @@ async def cmd_industrial_and_abandoned_places(
 
     await message.answer(
         text=PlacesText.MESSAGE_VIEW_PLACES.value,
-        reply_markup=await get_help_btn(message=message, db=db),
+        reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value),
         parse_mode=ParseMode.HTML
     )
 
 # Обработка геолокации
-@router.message(F.location)
+@router.message(StateFilter(None, PlacesState.industrial_and_abandoned_places), F.location)
 @catch_handler_errors()
 @track_handler
 async def location(
     message: Message, state: FSMContext, db: AsyncDatabase, elastic: ElasticPlacesIndexer
 ):
-    if await state.get_state() != PlacesState.industrial_and_abandoned_places.state:
-        await state.clear()
     await state.set_state(PlacesState.industrial_and_abandoned_places)
     await state.update_data(location={"latitude": message.location.latitude, "longitude": message.location.longitude})
     info = await state.get_data()
@@ -105,7 +102,7 @@ async def location(
 
     await message.answer(
         text=PlacesText.MESSAGE_LOCATION.value,
-        reply_markup=await get_help_btn(message=message, db=db),
+        reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value),
         parse_mode=ParseMode.HTML
     )
 
@@ -147,8 +144,8 @@ async def cancel_search(message: Message, state: FSMContext, db: AsyncDatabase):
 
     await message.answer(
         parse_mode=ParseMode.HTML,
-        text=PlacesText.MESSAGE_CANCEL_SEARCH.value,
-        reply_markup=await get_help_btn(message=message, db=db)
+        text=PlacesText.MESSAGE_CANCEL_SEARCH,
+        reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value)
     )
 
 # Отмена геолокации
@@ -193,7 +190,7 @@ async def cancel_location(
     await message.answer(
         parse_mode=ParseMode.HTML,
         text=PlacesText.MESSAGE_CANCEL_LOCATION.value,
-        reply_markup=await get_help_btn(message=message, db=db)
+        reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value)
     )
 
 # Пагинация
@@ -240,12 +237,9 @@ async def view_places_pagination(callback: CallbackQuery, state: FSMContext, db:
 
 # Поиск по тексту
 @router.message(StateFilter(PlacesState.industrial_and_abandoned_places),
-                F.text,
                 (F.text != PlacesText.CANCEL_PLACES_VIEW.value) &
                 (F.text != PlacesText.DROP_SEARCH_MODE.value) &
-                (~F.text.in_({Resources.COMMAND.value, Resources.COMMAND_ADD.value,
-                             Resources.COMMAND_DELETE.value})) &
-                (~F.text.startswith("/")))
+                (~F.text.startswith("/place_")))
 @catch_handler_errors()
 @track_handler
 async def search_places(message: Message, state: FSMContext, db: AsyncDatabase,
@@ -261,7 +255,7 @@ async def search_places(message: Message, state: FSMContext, db: AsyncDatabase,
     await message.answer(
         parse_mode=ParseMode.HTML,
         text=f"🔎 {message.text}",
-        reply_markup=await get_help_btn(message=message, db=db)
+        reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value)
     )
 
     await PlacesView.search_places_slice(
@@ -301,7 +295,7 @@ async def open_place(message: Message, state: FSMContext, db: AsyncDatabase, pay
         await state.update_data(callback_data="num_back_0")
         await message.answer(
             "Карточка места. Можно вернуться к списку или найти места рядом.",
-            reply_markup=await get_help_btn(message=message, db=db),
+            reply_markup=await keyboard_adapter_geo(state=state, **PlacesText.BUTTONS_MAP.value),
         )
     info = await state.get_data()
     raw_offset = info.get("callback_data") or "num_back_0"

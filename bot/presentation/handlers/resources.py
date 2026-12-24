@@ -12,6 +12,7 @@ from infrastructure.db.PgDb import AsyncDatabase
 from presentation.send_resources_page import ResourcePageHandler
 from presentation.handlers.keyboards.resources import get_resource_type_keyboard
 from presentation.handlers.keyboards.help import get_help_btn
+from presentation.handlers.keyboards.simple_row import make_row_keyboard
 from presentation.handlers.enums.resources import Resources
 from infrastructure.core.logger_config import setup_logger
 
@@ -49,8 +50,7 @@ handler = ResourcePageHandler(
 
 @router.message(F.text == Resources.COMMAND.value)
 @router.message(Command("resources"))
-async def resources_command(message: Message, db: AsyncDatabase, state: FSMContext):
-    await state.clear()
+async def resources_command(message: Message, db: AsyncDatabase):
     logger.info(f"[Handler] {message.from_user.id} ({message.from_user.username}): {message.text}")
     # Всегда начинаем показ списка с первой страницы в режиме просмотра.
     await handler.send_resources_page(
@@ -83,8 +83,7 @@ async def resources_pagination(call: CallbackQuery, callback_data: ResourcePageC
                               mode=callback_data.mode)
 
 @router.message(F.text == Resources.COMMAND_DELETE.value)
-async def delete_resource_command(message: Message, db: AsyncDatabase, state: FSMContext):
-    await state.clear()
+async def delete_resource_command(message: Message, db: AsyncDatabase):
     await handler.send_resources_page(
                               target=message,
                               db=db,
@@ -100,11 +99,10 @@ async def delete_resource(call: CallbackQuery, callback_data: ResourceDeleteCall
 
 # ---------- Добавление ресурса через FSM ----------
 @router.message(F.text == Resources.COMMAND_ADD.value)
-async def add_resource_start(message: Message, state: FSMContext, db: AsyncDatabase):
-    await state.clear()
+async def add_resource_start(message: Message, state: FSMContext):
     await state.set_state(AddResourceFSM.name)
     await message.answer(text=Resources.MESSAGE_ADD_RESOURCES_START, parse_mode=ParseMode.HTML ,
-                         reply_markup=await get_help_btn(message=message, db=db))
+                         reply_markup=make_row_keyboard((Resources.CANCEL_RESOURCES_MODE,)),)
 
 
 @router.message(AddResourceFSM.name)

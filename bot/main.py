@@ -54,10 +54,10 @@ async def main() -> None:
         dp.include_routers(
             telegram_login.router,
             start.router,
-            help.router,
             places.router,
-            resources.router,
             places_social.router,
+            help.router,
+            resources.router,
         )
 
         await delete_webhook_with_retry(bot)
