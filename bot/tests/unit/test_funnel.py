@@ -10,7 +10,10 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import Message, Update, User, Chat, MessageEntity, Location
 
-from presentation.handlers import start, places, places_social
+from presentation.handlers import start, help, places, places_social, resources
+from presentation.handlers.enums.help import Help
+from presentation.handlers.enums.places import Places
+from presentation.handlers.enums.resources import Resources
 from presentation.handlers.keyboards.help import get_help_btn
 from presentation.places_view import PlacesView
 from presentation.events import track_handler
@@ -65,17 +68,22 @@ async def test_card_share_uses_current_bot_username_and_missing_card_has_no_shar
 async def test_router_start_and_place_links_escape_social_input_and_location_works_from_home(monkeypatch):
     # Exercise real routing: /start must run before search/social text catch-all handlers.
     dp = Dispatcher()
-    dp.include_routers(start.router, places.router, places_social.router)
+    dp.include_routers(start.router, help.router, places.router, resources.router, places_social.router)
     bot = Bot('123456:TEST_TOKEN')
     monkeypatch.setattr(bot.session, 'make_request', AsyncMock(return_value=True))
     db = SimpleNamespace(users=SimpleNamespace(add_user=AsyncMock(), get_user_role=AsyncMock(return_value=None)))
     view = AsyncMock()
     listing = AsyncMock()
+    search = AsyncMock()
+    resource_listing = AsyncMock()
     monkeypatch.setattr(PlacesView, 'view_place_description', view)
     monkeypatch.setattr(PlacesView, 'get_all_places_slice', listing)
+    monkeypatch.setattr(PlacesView, 'search_places_slice', search)
+    monkeypatch.setattr(resources.handler, 'send_resources_page', resource_listing)
+    main_keyboard = await get_help_btn(message_stub(), db)
     state = dp.fsm.get_context(bot=bot, chat_id=1001, user_id=1001)
     async def send(text=None, location=None):
-        entities = [MessageEntity(type='bot_command', offset=0, length=len(text.split()[0]))] if text else None
+        entities = [MessageEntity(type='bot_command', offset=0, length=len(text.split()[0]))] if text and text.startswith('/') else None
         message = Message(message_id=1, date=datetime.now(timezone.utc),
                           chat=Chat(id=1001, type='private'), from_user=User(id=1001, is_bot=False, first_name='Test'),
                           text=text, entities=entities, location=location)
@@ -88,6 +96,7 @@ async def test_router_start_and_place_links_escape_social_input_and_location_wor
             assert await state.get_state() == places.PlacesState.industrial_and_abandoned_places.state
             assert await state.get_data() == {'callback_data': 'num_back_0'}
             assert view.call_args.kwargs['place_id'] == 42
+            assert bot.session.make_request.call_args.args[1].reply_markup == main_keyboard
         assert db.users.add_user.await_count == 3
         await state.set_state(places.PlacesState.awaiting_social_input)
         await send('/place_43')
@@ -101,6 +110,61 @@ async def test_router_start_and_place_links_escape_social_input_and_location_wor
         listing.assert_awaited_once()
         assert await state.get_state() == places.PlacesState.industrial_and_abandoned_places.state
         assert (await state.get_data())['location'] == {'latitude': 55.75, 'longitude': 37.62}
+        assert bot.session.make_request.call_args.args[1].reply_markup == main_keyboard
+        await send('башня')
+        search.assert_awaited_once()
+        assert (await state.get_data())['search'] == 'башня'
+        assert bot.session.make_request.call_args.args[1].reply_markup == main_keyboard
+
+        for previous in [places.PlacesState.industrial_and_abandoned_places,
+                         places.PlacesState.awaiting_social_input, resources.AddResourceFSM.name]:
+            for text in [Places.ABANDONED_PLACES.value, Help.COMMAND.value, '/help',
+                         Resources.COMMAND.value, '/resources']:
+                await state.set_state(previous)
+                await state.set_data({'social_place_id': 9, 'search': 'old',
+                                      'location': {'latitude': 1, 'longitude': 2}})
+                listing.reset_mock()
+                resource_listing.reset_mock()
+                search.reset_mock()
+                await send(text)
+                search.assert_not_awaited()
+                if text == Places.ABANDONED_PLACES.value:
+                    listing.assert_awaited_once()
+                    assert await state.get_state() == places.PlacesState.industrial_and_abandoned_places.state
+                    assert await state.get_data() == {'callback_data': 'num_back_0'}
+                    assert bot.session.make_request.call_args.args[1].reply_markup == main_keyboard
+                else:
+                    assert await state.get_state() is None
+                    assert await state.get_data() == {}
+                    if text in [Resources.COMMAND.value, '/resources']:
+                        resource_listing.assert_awaited_once()
+                    else:
+                        assert bot.session.make_request.call_args.args[1].reply_markup == main_keyboard
+
+            await state.set_state(previous)
+            await state.set_data({'social_place_id': 9})
+            listing.reset_mock()
+            await send(location=Location(latitude=55.75, longitude=37.62))
+            listing.assert_awaited_once()
+            assert await state.get_state() == places.PlacesState.industrial_and_abandoned_places.state
+            assert bot.session.make_request.call_args.args[1].reply_markup == main_keyboard
+
+        db.users.get_user_role.return_value = 'admin'
+        admin_keyboard = await get_help_btn(message_stub(), db)
+        for text, expected_state in [(Resources.COMMAND_ADD.value, resources.AddResourceFSM.name.state),
+                                     (Resources.COMMAND_DELETE.value, None)]:
+            await state.set_state(places.PlacesState.industrial_and_abandoned_places)
+            await state.set_data({'search': 'old'})
+            search.reset_mock()
+            resource_listing.reset_mock()
+            await send(text)
+            search.assert_not_awaited()
+            assert await state.get_state() == expected_state
+            assert await state.get_data() == {}
+            if expected_state:
+                assert bot.session.make_request.call_args.args[1].reply_markup == admin_keyboard
+            else:
+                resource_listing.assert_awaited_once()
     finally:
         await bot.session.close()
         await dp.storage.close()
