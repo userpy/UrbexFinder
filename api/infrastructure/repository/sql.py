@@ -221,6 +221,19 @@ class SqlRepository:
         return await serialize(obj)
 
     async def list(self, kind, filters, page=1):
+        if kind == 'activity':
+            params = {'offset': (page - 1) * 30}
+            total = await self.session.scalar(text('SELECT count(*) FROM web_user_activity'))
+            rows = (await self.session.execute(text('''
+                SELECT a.id, COALESCE(a.user_id, u.id, a.telegram_id) AS user_id,
+                    COALESCE(a.nickname, u.email) AS nickname,
+                    COALESCE(a.name, u.name) AS name, a.action, a.source, a.result, a.created_at
+                FROM web_user_activity a
+                LEFT JOIN web_users u ON u.telegram_id = a.telegram_id
+                ORDER BY a.created_at DESC, a.id DESC
+                LIMIT 30 OFFSET :offset
+            '''), params)).mappings()
+            return {'items': [dict(row) for row in rows], 'total': total, 'page': page}
         if kind == 'reviews':
             query = """SELECT id,place_id,author_id,NULL::text AS author_name,text,score,status,reason,created_at,'website' AS source FROM web_reviews
                 UNION ALL SELECT -id,place_id,NULL::integer,user_name,text,NULL::integer,status,reason,created_at,'telegram' FROM place_reviews"""
@@ -385,6 +398,21 @@ class SqlRepository:
 
     async def audit(self, actor, action, target, detail):
         await self.add('audit', dict(actor_id=actor, action=action, target=target, detail=detail))
+
+    async def user_activity(self, user_id, telegram_id, nickname, name, action, source, result='completed'):
+        await self.session.execute(text('''
+            INSERT INTO web_user_activity
+                (user_id, telegram_id, nickname, name, action, source, result)
+            VALUES (:user_id, :telegram_id, :nickname, :name, :action, :source, :result)
+        '''), {
+            'user_id': user_id,
+            'telegram_id': telegram_id,
+            'nickname': nickname,
+            'name': name,
+            'action': action[:200],
+            'source': source,
+            'result': result,
+        })
 
     async def rate_attempt(self, key):
         # Failed logins must count even when the request transaction rolls back.

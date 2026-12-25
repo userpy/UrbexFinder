@@ -27,10 +27,14 @@ def signed(ctx):
     return ctx[2]
 
 
-async def session_response(auth, user, request, response):
+async def session_response(auth, user, request, response, action):
     token, csrf = await auth.start(
         user,
         request.cookies.get('urbex_session')
+    )
+    await auth.repo.user_activity(
+        user['id'], user.get('telegram_id'), user.get('email'), user.get('name'),
+        action, 'website',
     )
 
     secure = auth.config.secure_cookie
@@ -66,12 +70,12 @@ async def me(ctx: Ctx):
 async def register(data: Register, request: Request, response: Response, ctx: Ctx):
     auth = ctx[1]
     await auth.throttle('register:'+request.client.host)
-    return await session_response(auth, await auth.register(data.model_dump()), request, response)
+    return await session_response(auth, await auth.register(data.model_dump()), request, response, 'Регистрация')
 
 
 @router.post('/auth/login')
 async def login(data: Login, request: Request, response: Response, ctx: Ctx):
-    return await session_response(ctx[1], await ctx[1].login(data.email, data.password, request.client.host), request, response)
+    return await session_response(ctx[1], await ctx[1].login(data.email, data.password, request.client.host), request, response, 'Вход')
 
 
 @router.post('/auth/logout')
@@ -284,7 +288,7 @@ async def report(data: ReportInput, ctx: Ctx):
 
 
 @router.get('/admin/{kind}')
-async def admin_list(kind: Literal['places','photos','reviews','reports','users','categories','audit'], ctx: Ctx,
+async def admin_list(kind: Literal['places','photos','reviews','reports','users','categories','audit','activity'], ctx: Ctx,
                page: int = Query(1, ge=1), status: str | None = None, place_id: int | None = Query(None, gt=0), q: str = Query("", max_length=200)):
     return await ctx[0].moderation.admin_list(signed(ctx), kind, page, status, place_id, q)
 
@@ -398,13 +402,13 @@ async def telegram_complete(request: Request, response: Response, ctx: Ctx):
     user=await ctx[1].telegram_complete(request.cookies.get('urbex_tg_login'))
     if user is None:return {'pending':True}
     response.delete_cookie('urbex_tg_login',path='/api/auth/telegram')
-    return await session_response(ctx[1],user,request,response)
+    return await session_response(ctx[1],user,request,response,'Вход через Telegram')
 
 
 @router.post('/auth/telegram/mini-app')
 async def telegram_mini_app(data: TelegramMiniAppAuth, request: Request, response: Response, ctx: Ctx):
     user=await ctx[1].telegram_mini_app(data.init_data,request.client.host)
-    return await session_response(ctx[1],user,request,response)
+    return await session_response(ctx[1],user,request,response,'Вход через Telegram')
 
 
 @router.get('/public-config')

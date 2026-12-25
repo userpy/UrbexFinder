@@ -55,7 +55,7 @@ class ModerationService:
         return result
 
     async def admin_list(self, actor, kind, page, status=None, place_id=None, q=""):
-        actor.require('admin') if kind in {'users', 'audit', 'categories'} else actor.require('moderator', 'admin')
+        actor.require('admin') if kind in {'users', 'audit', 'activity', 'categories'} else actor.require('moderator', 'admin')
         filters = {'status': status} if status and kind in {'places', 'photos', 'reviews', 'reports'} else {}
         if place_id is not None:
             if kind != 'photos':

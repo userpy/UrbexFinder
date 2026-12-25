@@ -118,6 +118,21 @@ async def test_event_log_records_errors_without_review_content(monkeypatch):
     assert events == [('save_review', 1001, 'started', 42), ('save_review', 1001, 'error', 42)]
 
 
+async def test_tracked_handler_persists_action_identity_and_outcome(monkeypatch):
+    persisted = AsyncMock()
+    monkeypatch.setattr('presentation.events._persist_activity', persisted)
+
+    @track_handler
+    async def open_places(message, db):
+        return 'ok'
+
+    message = message_stub()
+    message.from_user.username = 'test'
+    db = SimpleNamespace(engine=object())
+    assert await open_places(message, db) == 'ok'
+    persisted.assert_awaited_once_with(db, message, 'open_places', 'completed')
+
+
 @pytest.mark.parametrize('kind', ['review', 'photo'])
 @pytest.mark.parametrize('saved', [False, True])
 async def test_social_outcome_logs_reflect_persistence(monkeypatch, kind, saved):

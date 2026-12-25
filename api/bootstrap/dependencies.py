@@ -25,4 +25,11 @@ async def request_context(request):
             if actor and not secrets.compare_digest(request.headers.get('x-csrf-token', ''), csrf):
                 raise DomainError('Недействительный CSRF-токен', 403)
         yield Service(repo, AsyncPhotoStorage(request.app.state.storage)), auth, actor, csrf, user
+        if actor is not None and request.method not in {'GET', 'HEAD', 'OPTIONS'}:
+            route = request.scope.get('route')
+            route_path = getattr(route, 'path', request.url.path)
+            await repo.user_activity(
+                actor.id, None, user.get('email'), user.get('name'),
+                f'{request.method} {route_path}', 'website',
+            )
 

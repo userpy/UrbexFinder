@@ -95,6 +95,19 @@ class Audit(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class UserActivity(Base):
+    __tablename__ = 'web_user_activity'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('web_users.id', ondelete='SET NULL'))
+    telegram_id = Column(BigInteger)
+    nickname = Column(String(100))
+    name = Column(String(100))
+    action = Column(String(200), nullable=False)
+    source = Column(String(20), nullable=False)
+    result = Column(String(20), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 MODELS = {'users': User, 'sessions': Session, 'categories': Category, 'places': Place,
           'photos': Photo, 'reviews': Review, 'favorites': Favorite, 'reports': Report, 'audit': Audit}
 

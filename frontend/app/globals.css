@@ -310,6 +310,8 @@ dialog[open], dialog[open]::backdrop, .detail, .gallery-stage img,
 
 .users-table { overflow-x: auto; }
 .users-table .table-head, .users-table .table-row { grid-template-columns: minmax(180px, 1fr) 160px 160px 55px; min-width: 640px; }
+.activity-table { overflow-x: auto; }
+.activity-table .table-head, .activity-table .table-row { grid-template-columns: 90px 150px 150px minmax(220px, 1fr) 90px 100px 150px; min-width: 1000px; }
 
 .account-list-state.account-list-empty { min-height: 40px; padding: 8px 20px 12px; }
 

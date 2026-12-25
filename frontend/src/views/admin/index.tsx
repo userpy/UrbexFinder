@@ -30,6 +30,11 @@ type Row = Partial<Place> & {
   target?: string;
   detail?: string;
   actor_id?: number;
+  user_id?: number;
+  nickname?: string | null;
+  source?: "website" | "bot";
+  result?: "completed" | "error";
+  created_at?: string;
 };
 const labels: Record<string, string> = {
   overview: "Обзор",
@@ -38,6 +43,7 @@ const labels: Record<string, string> = {
   places: "Все места",
   import: "Импорт мест",
   users: "Пользователи",
+  activity: "Журнал действий",
   reviews: "Отзывы",
   reports: "Жалобы",
   categories: "Категории",
@@ -215,7 +221,7 @@ export function AdminView() {
           .filter(
             ([k]) =>
               user.role === "admin" ||
-              !["users", "categories"].includes(k),
+              !["users", "categories", "activity"].includes(k),
           )
           .map(([k, l]) => (
             <button
@@ -283,15 +289,37 @@ export function AdminView() {
                 setSelected({ id: 0, name: "", active: true, icon: null });
               }}>Добавить категорию</Button>
             )}
-            <div className={`admin-table${kind === "categories" ? " category-table" : kind === "users" ? " users-table" : ""}`}>
-              <div className="table-head">
-                <span>ОБЪЕКТ / ЗАПИСЬ</span>
-                {kind === "users" && <span>РОЛЬ</span>}
-                <span>СОСТОЯНИЕ</span>
-                <span>ID</span>
-                {kind === "categories" && <span>ДЕЙСТВИЯ</span>}
-              </div>
-              {rows.map((r) => kind === "categories" ? (
+            <div className={`admin-table${kind === "categories" ? " category-table" : kind === "users" ? " users-table" : kind === "activity" ? " activity-table" : ""}`}>
+              {kind === "activity" ? (
+                <div className="table-head">
+                  <span>ID</span>
+                  <span>НИК / EMAIL</span>
+                  <span>ИМЯ</span>
+                  <span>ДЕЙСТВИЕ</span>
+                  <span>ИСТОЧНИК</span>
+                  <span>РЕЗУЛЬТАТ</span>
+                  <span>ВРЕМЯ</span>
+                </div>
+              ) : (
+                <div className="table-head">
+                  <span>ОБЪЕКТ / ЗАПИСЬ</span>
+                  {kind === "users" && <span>РОЛЬ</span>}
+                  <span>СОСТОЯНИЕ</span>
+                  <span>ID</span>
+                  {kind === "categories" && <span>ДЕЙСТВИЯ</span>}
+                </div>
+              )}
+              {rows.map((r) => kind === "activity" ? (
+                <div className="table-row activity-table-row" key={r.id}>
+                  <span>#{r.user_id ?? "—"}</span>
+                  <span>{r.nickname ? (r.source === "bot" ? `@${r.nickname}` : r.nickname) : "—"}</span>
+                  <span>{r.name || "—"}</span>
+                  <span>{r.action}</span>
+                  <span>{r.source === "bot" ? "Бот" : "Сайт"}</span>
+                  <span>{r.result === "error" ? "Ошибка" : "Обработано"}</span>
+                  <span>{r.created_at ? new Date(r.created_at).toLocaleString("ru-RU") : "—"}</span>
+                </div>
+              ) : kind === "categories" ? (
                 <div className="table-row category-table-row" key={r.id}>
                   <button type="button" className="category-row-open" onClick={() => {
                     setError("");
