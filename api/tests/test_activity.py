@@ -1,3 +1,6 @@
+from sqlalchemy import text
+
+
 def test_activity_is_admin_only_and_includes_site_registration(client, admin):
     user = client.post('/api/auth/register', json={
         'email': 'activity@example.com',
@@ -16,3 +19,57 @@ def test_activity_is_admin_only_and_includes_site_registration(client, admin):
     assert item['action'] == 'Регистрация'
     assert item['source'] == 'website'
     assert item['result'] == 'completed'
+
+
+def test_activity_date_filter_uses_local_day_bounds(admin, app):
+    with app.state.engine.begin() as connection:
+        before_midnight_utc = connection.execute(text('''
+            INSERT INTO web_user_activity (action, source, result, created_at)
+            VALUES ('local-day-start', 'website', 'completed', '2026-01-10 23:30:00+00')
+            RETURNING id
+        ''')).scalar_one()
+        after_midnight_local = connection.execute(text('''
+            INSERT INTO web_user_activity (action, source, result, created_at)
+            VALUES ('next-local-day', 'website', 'completed', '2026-01-11 21:01:00+00')
+            RETURNING id
+        ''')).scalar_one()
+
+    response = admin.get('/api/admin/activity?day=2026-01-11&tz_offset_minutes=-180')
+    assert response.status_code == 200
+    ids = {row['id'] for row in response.json()['items']}
+    assert before_midnight_utc in ids
+    assert after_midnight_local not in ids
+
+
+def test_admin_can_delete_one_or_all_activity_and_records_admin_audit(client, admin, app):
+    registration = client.post('/api/auth/register', json={
+        'email': 'activity-reader@example.com',
+        'name': 'Проверочный читатель',
+        'password': 'test-password-12345',
+    })
+    assert registration.status_code == 201
+    client.headers['X-CSRF-Token'] = registration.json()['csrf']
+
+    with app.state.engine.begin() as connection:
+        activity_id = connection.execute(text('''
+            INSERT INTO web_user_activity (action, source, result)
+            VALUES ('remove-me', 'website', 'completed')
+            RETURNING id
+        ''')).scalar_one()
+
+    assert client.delete(f'/api/admin/activity/{activity_id}').status_code == 403
+    assert client.delete('/api/admin/activity').status_code == 403
+    removed = admin.delete(f'/api/admin/activity/{activity_id}')
+    assert removed.status_code == 200
+    assert removed.json() == {'deleted': 1}
+    assert admin.delete(f'/api/admin/activity/{activity_id}').status_code == 404
+
+    cleared = admin.delete('/api/admin/activity')
+    assert cleared.status_code == 200
+    assert cleared.json()['deleted'] >= 1
+    with app.state.engine.connect() as connection:
+        assert connection.scalar(text('SELECT count(*) FROM web_user_activity')) == 0
+        audit_actions = set(connection.execute(text(
+            "SELECT action FROM web_audit WHERE action IN ('activity.delete', 'activity.clear')"
+        )).scalars())
+    assert audit_actions == {'activity.delete', 'activity.clear'}

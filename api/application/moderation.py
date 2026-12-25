@@ -54,7 +54,8 @@ class ModerationService:
         await self.repo.audit(actor.id, status, f'{kind}:{id}', reason)
         return result
 
-    async def admin_list(self, actor, kind, page, status=None, place_id=None, q=""):
+    async def admin_list(self, actor, kind, page, status=None, place_id=None, q="",
+                         activity_day=None, tz_offset_minutes=0):
         actor.require('admin') if kind in {'users', 'audit', 'activity', 'categories'} else actor.require('moderator', 'admin')
         filters = {'status': status} if status and kind in {'places', 'photos', 'reviews', 'reports'} else {}
         if place_id is not None:
@@ -63,11 +64,23 @@ class ModerationService:
             filters['place_id'] = place_id
         if kind == 'places' and q.strip(): filters['q'] = q.strip()
         if kind == 'users': filters['deleted'] = False
+        if kind == 'activity' and activity_day is not None:
+            filters.update(day=activity_day, tz_offset_minutes=tz_offset_minutes)
         result = await self.repo.list(kind, filters, page)
         if kind == 'users':
             for u in result['items']:
                 u.pop('password_hash')
         return result
+
+    async def delete_activity(self, actor, activity_id=None):
+        actor.require('admin')
+        deleted = await self.repo.delete_user_activity(activity_id)
+        if activity_id is not None and deleted == 0:
+            raise DomainError('Запись журнала не найдена', 404)
+        action = 'activity.delete' if activity_id is not None else 'activity.clear'
+        target = f'activity:{activity_id}' if activity_id is not None else 'activity'
+        await self.repo.audit(actor.id, action, target, f'Удалено записей: {deleted}')
+        return {'deleted': deleted}
 
     async def category(self, actor, data, id=None):
         actor.require('admin')

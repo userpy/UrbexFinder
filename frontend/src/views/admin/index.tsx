@@ -5,6 +5,7 @@ import { DeleteReview, PlaceDetail } from "@/widgets/place-detail";
 import { DeletePlaceDialog } from "./delete-place-dialog";
 import { DeleteCategoryDialog } from "./delete-category-dialog";
 import { DeleteUserDialog } from "./delete-user-dialog";
+import { DeleteActivityDialog } from "./delete-activity-dialog";
 import { Ban, Trash2, Unlock } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +49,9 @@ const labels: Record<string, string> = {
   reports: "Жалобы",
   categories: "Категории",
 };
+function localDateValue(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 export function AdminView() {
   const { user, loading } = useSession();
   const [importBusy, setImportBusy] = useState(false);
@@ -57,6 +61,8 @@ export function AdminView() {
   const [deleteReview, setDeleteReview] = useState(false);
   const [deleteCategory, setDeleteCategory] = useState<Row | null>(null);
   const [deleteUser, setDeleteUser] = useState(false);
+  const [activityDelete, setActivityDelete] = useState<{ id: number | null } | null>(null);
+  const [activityDate, setActivityDate] = useState("");
   const [detailPlace, setDetailPlace] = useState<Place | null>(null);
   const inspector = useRef<HTMLDialogElement>(null);
   const [placeName, setPlaceName] = useState("");
@@ -122,9 +128,12 @@ export function AdminView() {
         .catch((e) => {
           if (e.name !== "AbortError") setError(e.message);
         });
-    } else
+    } else {
+      const activityDateFilter = tab === "activity" && activityDate
+        ? `&day=${activityDate}&tz_offset_minutes=${new Date(`${activityDate}T12:00:00`).getTimezoneOffset()}`
+        : "";
       api<Page<Row>>(
-        `/admin/${kind}?page=${page}${tab === "places" ? `&q=${encodeURIComponent(searchQuery)}` : ""}${["queue", "photos", "reports"].includes(tab) ? "&status=pending" : ""}`,
+        `/admin/${kind}?page=${page}${tab === "places" ? `&q=${encodeURIComponent(searchQuery)}` : ""}${["queue", "photos", "reports"].includes(tab) ? "&status=pending" : ""}${activityDateFilter}`,
       )
         .then((d) => {
           setError("");
@@ -134,7 +143,8 @@ export function AdminView() {
         .catch((e) => {
           if (e.name !== "AbortError") setError(e.message);
         });
-  }, [user, tab, kind, page, revision, searchQuery]);
+    }
+  }, [user, tab, kind, page, revision, searchQuery, activityDate]);
   useEffect(() => {
     if (!selected) return;
     const abort = new AbortController();
@@ -289,6 +299,76 @@ export function AdminView() {
                 setSelected({ id: 0, name: "", active: true, icon: null });
               }}>Добавить категорию</Button>
             )}
+            {tab === "activity" && (
+              <div className="activity-toolbar">
+                <label>
+                  Дата
+                  <input
+                    type="date"
+                    aria-label="Дата журнала"
+                    value={activityDate}
+                    onChange={(event) => {
+                      setActivityDate(event.target.value);
+                      setPage(1);
+                    }}
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!activityDate}
+                  onClick={() => {
+                    const date = new Date(`${activityDate}T12:00:00`);
+                    date.setDate(date.getDate() - 1);
+                    setActivityDate(localDateValue(date));
+                    setPage(1);
+                  }}
+                >
+                  ← День
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!activityDate || activityDate >= localDateValue(new Date())}
+                  onClick={() => {
+                    const date = new Date(`${activityDate}T12:00:00`);
+                    date.setDate(date.getDate() + 1);
+                    setActivityDate(localDateValue(date));
+                    setPage(1);
+                  }}
+                >
+                  День →
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setActivityDate(localDateValue(new Date()));
+                    setPage(1);
+                  }}
+                >
+                  Сегодня
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!activityDate}
+                  onClick={() => {
+                    setActivityDate("");
+                    setPage(1);
+                  }}
+                >
+                  Все даты
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setActivityDelete({ id: null })}
+                >
+                  Очистить журнал
+                </Button>
+              </div>
+            )}
             <div className={`admin-table${kind === "categories" ? " category-table" : kind === "users" ? " users-table" : kind === "activity" ? " activity-table" : ""}`}>
               {kind === "activity" ? (
                 <div className="table-head">
@@ -299,6 +379,7 @@ export function AdminView() {
                   <span>ИСТОЧНИК</span>
                   <span>РЕЗУЛЬТАТ</span>
                   <span>ВРЕМЯ</span>
+                  <span>ДЕЙСТВИЯ</span>
                 </div>
               ) : (
                 <div className="table-head">
@@ -318,6 +399,14 @@ export function AdminView() {
                   <span>{r.source === "bot" ? "Бот" : "Сайт"}</span>
                   <span>{r.result === "error" ? "Ошибка" : "Обработано"}</span>
                   <span>{r.created_at ? new Date(r.created_at).toLocaleString("ru-RU") : "—"}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={`Удалить действие #${r.id}`}
+                    onClick={() => setActivityDelete({ id: r.id })}
+                  >
+                    <Trash2 size={16} />
+                  </Button>
                 </div>
               ) : kind === "categories" ? (
                 <div className="table-row category-table-row" key={r.id}>
@@ -416,6 +505,17 @@ export function AdminView() {
               setSelected(null);
               setPage(1);
               setRevision((v) => v + 1);
+            }}
+          />
+        )}
+        {activityDelete && (
+          <DeleteActivityDialog
+            id={activityDelete.id}
+            onClose={() => setActivityDelete(null)}
+            onDeleted={() => {
+              setActivityDelete(null);
+              setPage(1);
+              setRevision((value) => value + 1);
             }}
           />
         )}

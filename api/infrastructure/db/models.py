@@ -109,7 +109,8 @@ class UserActivity(Base):
 
 
 MODELS = {'users': User, 'sessions': Session, 'categories': Category, 'places': Place,
-          'photos': Photo, 'reviews': Review, 'favorites': Favorite, 'reports': Report, 'audit': Audit}
+          'photos': Photo, 'reviews': Review, 'favorites': Favorite, 'reports': Report, 'audit': Audit,
+          'activity': UserActivity}
 
 
 from sqlalchemy import Date

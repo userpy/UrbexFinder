@@ -2,6 +2,7 @@ from starlette.concurrency import run_in_threadpool
 from urbex_shared.catalog import published_filter
 from urbex_shared.domain import MIN_RATINGS_TO_REPORT_NONEXISTENT, can_report_nonexistent, hidden_by_reports
 from decimal import Decimal
+from datetime import datetime, time, timedelta, timezone
 import json
 from sqlalchemy.ext.asyncio import async_object_session
 from sqlalchemy import select, func, delete, text, Numeric, bindparam, Integer, case, or_, insert, tuple_
@@ -223,13 +224,25 @@ class SqlRepository:
     async def list(self, kind, filters, page=1):
         if kind == 'activity':
             params = {'offset': (page - 1) * 30}
-            total = await self.session.scalar(text('SELECT count(*) FROM web_user_activity'))
+            where = ''
+            if day := filters.get('day'):
+                zone = timezone(timedelta(minutes=-filters.get('tz_offset_minutes', 0)))
+                params.update(
+                    day_start=datetime.combine(day, time.min, tzinfo=zone).astimezone(timezone.utc),
+                    day_end=datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone).astimezone(timezone.utc),
+                )
+                where = ' WHERE a.created_at >= :day_start AND a.created_at < :day_end'
+            total = await self.session.scalar(
+                text('SELECT count(*) FROM web_user_activity a' + where),
+                {key: value for key, value in params.items() if key != 'offset'},
+            )
             rows = (await self.session.execute(text('''
                 SELECT a.id, COALESCE(a.user_id, u.id, a.telegram_id) AS user_id,
                     COALESCE(a.nickname, u.email) AS nickname,
                     COALESCE(a.name, u.name) AS name, a.action, a.source, a.result, a.created_at
                 FROM web_user_activity a
                 LEFT JOIN web_users u ON u.telegram_id = a.telegram_id
+                ''' + where + '''
                 ORDER BY a.created_at DESC, a.id DESC
                 LIMIT 30 OFFSET :offset
             '''), params)).mappings()
@@ -413,6 +426,13 @@ class SqlRepository:
             'source': source,
             'result': result,
         })
+
+    async def delete_user_activity(self, activity_id=None):
+        statement = delete(MODELS['activity'])
+        if activity_id is not None:
+            statement = statement.where(MODELS['activity'].id == activity_id)
+        result = await self.session.execute(statement)
+        return result.rowcount or 0
 
     async def rate_attempt(self, key):
         # Failed logins must count even when the request transaction rolls back.

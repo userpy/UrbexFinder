@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from datetime import date
 from starlette.concurrency import run_in_threadpool
 import json
 from fastapi import APIRouter, Depends, Request, Response, UploadFile, Query, Form
@@ -289,8 +290,22 @@ async def report(data: ReportInput, ctx: Ctx):
 
 @router.get('/admin/{kind}')
 async def admin_list(kind: Literal['places','photos','reviews','reports','users','categories','audit','activity'], ctx: Ctx,
-               page: int = Query(1, ge=1), status: str | None = None, place_id: int | None = Query(None, gt=0), q: str = Query("", max_length=200)):
-    return await ctx[0].moderation.admin_list(signed(ctx), kind, page, status, place_id, q)
+               page: int = Query(1, ge=1), status: str | None = None, place_id: int | None = Query(None, gt=0),
+               q: str = Query("", max_length=200), day: date | None = None,
+               tz_offset_minutes: int = Query(0, ge=-840, le=840)):
+    return await ctx[0].moderation.admin_list(
+        signed(ctx), kind, page, status, place_id, q, day, tz_offset_minutes,
+    )
+
+
+@router.delete('/admin/activity')
+async def clear_activity(ctx: Ctx):
+    return await ctx[0].moderation.delete_activity(signed(ctx))
+
+
+@router.delete('/admin/activity/{id}')
+async def delete_activity(id: int, ctx: Ctx):
+    return await ctx[0].moderation.delete_activity(signed(ctx), id)
 
 
 @router.post('/admin/{kind}/{id}/decision')
