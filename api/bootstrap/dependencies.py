@@ -30,7 +30,7 @@ async def request_context(request):
             route_path = getattr(route, 'path', request.url.path)
             if route_path not in {'/api/admin/activity', '/api/admin/activity/{id}'}:
                 await repo.user_activity(
-                    actor.id, None, user.get('email'), user.get('name'),
+                    actor.id, None, user.get('username') or user.get('email'), user.get('name'),
                     f'{request.method} {route_path}', 'website',
                 )
 

@@ -245,7 +245,7 @@ export function AccountView() {
             </Link>
             <h1>{user.name}</h1>
           </div>
-          <p className="muted">{user.email}</p>
+          <p className="muted">{user.username ? `@${user.username}` : user.email}</p>
         </div>
         {!isMiniApp && (
           <div className="actions">

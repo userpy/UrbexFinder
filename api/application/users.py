@@ -11,7 +11,7 @@ from domain.rules import Actor, DomainError
 
 
 def public_user(u):
-    return {k: u[k] for k in ('id', 'email', 'name', 'role', 'blocked')}
+    return {k: u[k] for k in ('id', 'email', 'name', 'username', 'role', 'blocked')}
 
 
 class Auth:
@@ -96,7 +96,7 @@ class Auth:
         if challenge['expires_at'] <= datetime.now(timezone.utc) or challenge['consumed']:
             raise DomainError('Срок подтверждения истёк. Начните вход заново.',410)
         if not challenge['confirmed']:return None
-        user=await self.repo.telegram_user(challenge['telegram_id'], challenge['display_name'], await self.passwords.hash(secrets.token_urlsafe(48)))
+        user=await self.repo.telegram_user(challenge['telegram_id'], challenge['display_name'], await self.passwords.hash(secrets.token_urlsafe(48)), username=challenge.get('username'))
         if user['blocked']:raise DomainError('Учётная запись заблокирована',403)
         await self.repo.update('telegram_logins',challenge['id'],{'consumed':True})
         return user
@@ -136,7 +136,8 @@ class Auth:
         if not name and isinstance(telegram_user.get('username'),str):
             name=telegram_user['username']
         user=await self.repo.telegram_user(telegram_id,name[:100] or f'Telegram {telegram_id}',
-            await self.passwords.hash(secrets.token_urlsafe(48)))
+            await self.passwords.hash(secrets.token_urlsafe(48)),
+            username=telegram_user.get('username') if isinstance(telegram_user.get('username'), str) else None)
         if user['blocked']:
             raise DomainError('Учётная запись заблокирована',403)
         return user
@@ -151,7 +152,7 @@ class Auth:
         await self.repo.delete('favorites', {'user_id': id})
         await self.repo.delete('itineraries', {'author_id': id})
         await self.repo.update('users', id, dict(deleted=True, blocked=True, role='user',
-            email=None, telegram_id=None, name='Удалённый пользователь',
+            email=None, telegram_id=None, username=None, name='Удалённый пользователь',
             password_hash=await self.passwords.hash(secrets.token_urlsafe(48))))
         await self.repo.audit(actor.id, 'user.delete', f'users:{id}', 'Учётная запись удалена; общие материалы сохранены')
         return {'ok': True}

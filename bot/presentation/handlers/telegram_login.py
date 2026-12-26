@@ -17,10 +17,10 @@ async def website_login(message: Message, db: AsyncDatabase):
     await db.users.add_user(name=message.from_user.full_name, user_id=message.from_user.id)
     token=message.text.split('login_',1)[1]
     async with db.engine.begin() as c:
-        row=(await c.execute(text('''UPDATE web_telegram_logins SET telegram_id=:user,display_name=:name
+        row=(await c.execute(text('''UPDATE web_telegram_logins SET telegram_id=:user,display_name=:name,username=:username
             WHERE link_hash=:hash AND expires_at>now() AND NOT consumed AND NOT confirmed
             AND (telegram_id IS NULL OR telegram_id=:user) RETURNING id,code'''),
-            {'user':message.from_user.id,'name':message.from_user.full_name[:100],'hash':sha256(token.encode()).hexdigest()})).mappings().first()
+            {'user':message.from_user.id,'name':message.from_user.full_name[:100],'username':getattr(message.from_user, 'username', None),'hash':sha256(token.encode()).hexdigest()})).mappings().first()
     if not row:
         await message.answer('Ссылка входа недействительна или истекла. Начните вход заново на сайте.')
         return
@@ -33,9 +33,10 @@ async def confirm_website_login(callback: CallbackQuery, db: AsyncDatabase):
     if not callback.message or callback.message.chat.type != 'private':return
     _,decision,id=callback.data.split(':')
     async with db.engine.begin() as c:
-        row=(await c.execute(text('''UPDATE web_telegram_logins SET confirmed=:confirm,consumed=:cancel
+        row=(await c.execute(text('''UPDATE web_telegram_logins SET confirmed=:confirm,consumed=:cancel,display_name=:name,username=:username
             WHERE id=:id AND telegram_id=:user AND expires_at>now() AND NOT consumed AND NOT confirmed RETURNING id'''),
-            {'id':int(id),'user':callback.from_user.id,'confirm':decision=='yes','cancel':decision=='no'})).first()
+            {'id':int(id),'user':callback.from_user.id,'confirm':decision=='yes','cancel':decision=='no',
+             'name':callback.from_user.full_name[:100],'username':getattr(callback.from_user, 'username', None)})).first()
     if not row:
         await callback.answer('Запрос истёк или уже обработан',show_alert=True);return
     await callback.answer()

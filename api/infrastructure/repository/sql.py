@@ -132,10 +132,17 @@ class SqlRepository:
         await self.session.execute(text('UPDATE web_itineraries SET active=false WHERE author_id=:id AND active'), {'id': author_id})
         self.session.expire_all()
 
-    async def telegram_user(self, telegram_id, name, password_hash):
+    async def telegram_user(self, telegram_id, name, password_hash, username=None):
         await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('telegram_auth:' || CAST(:id AS text),0))"), {'id':telegram_id})
         users=(await self.list('users',{'telegram_id':telegram_id}))['items']
-        return users[0] if users else await self.add('users',dict(telegram_id=telegram_id,email=None,name=name or 'Telegram',password_hash=password_hash,role='user'))
+        profile = dict(name=name or 'Telegram', username=username or None)
+        # Bot and website accounts keep the same Telegram identity, preserving roles.
+        await self.session.execute(text('UPDATE users SET name=:name, username=:username WHERE user_id=:id'),
+                                   dict(profile, id=telegram_id))
+        if users:
+            return await self.update('users', users[0]['id'], profile)
+        return await self.add('users', dict(telegram_id=telegram_id, email=None,
+            **profile, password_hash=password_hash, role='user'))
 
     async def get(self, kind, id, lock=False):
         if kind == 'reviews' and id < 0:
@@ -238,10 +245,15 @@ class SqlRepository:
             )
             rows = (await self.session.execute(text('''
                 SELECT a.id, COALESCE(a.user_id, u.id, a.telegram_id) AS user_id,
-                    COALESCE(a.nickname, u.email) AS nickname,
-                    COALESCE(a.name, u.name) AS name, a.action, a.source, a.result, a.created_at
+                    CASE WHEN u.telegram_id IS NOT NULL THEN u.username
+                         WHEN u.id IS NOT NULL THEN u.email
+                         WHEN b.id IS NOT NULL THEN b.username ELSE a.nickname END AS nickname,
+                    COALESCE(u.telegram_id, a.telegram_id) AS telegram_id,
+                    COALESCE(u.name, b.name, a.name) AS name, a.action, a.source, a.result, a.created_at
                 FROM web_user_activity a
-                LEFT JOIN web_users u ON u.telegram_id = a.telegram_id
+                LEFT JOIN web_users u ON u.id = a.user_id
+                    OR (a.user_id IS NULL AND u.telegram_id = a.telegram_id)
+                LEFT JOIN users b ON b.user_id = a.telegram_id
                 ''' + where + '''
                 ORDER BY a.created_at DESC, a.id DESC
                 LIMIT 30 OFFSET :offset

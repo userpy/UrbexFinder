@@ -17,6 +17,7 @@ export type User = {
   id: number;
   email: string | null;
   name: string;
+  username: string | null;
   role: "user" | "moderator" | "admin";
   blocked: boolean;
 };
@@ -249,6 +250,34 @@ export function SessionProvider({
       cleanupViewport();
     };
   }, []);
+
+  useEffect(() => {
+    if (loading || !user) return;
+    let active = true;
+    let pending = false;
+    async function refreshProfile() {
+      if (document.visibilityState !== "visible" || pending) return;
+      pending = true;
+      try {
+        const data = await api<SessionResponse>("/auth/me");
+        if (active) {
+          setUser(data.user);
+          setCsrf(data.csrf);
+        }
+      } catch {
+        // Keep the current session when returning to an offline tab.
+      } finally {
+        pending = false;
+      }
+    }
+    window.addEventListener("focus", refreshProfile);
+    document.addEventListener("visibilitychange", refreshProfile);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshProfile);
+      document.removeEventListener("visibilitychange", refreshProfile);
+    };
+  }, [loading, user]);
 
   return (
     <Context.Provider

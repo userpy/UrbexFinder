@@ -39,7 +39,7 @@ export function Header() {
           )}
           <Link href={user ? "/account" : "/login"}>
             <UserRound size={16} />
-            {user ? user.name : "Войти"}
+            {user ? `${user.name}${user.username ? ` · @${user.username}` : ""}` : "Войти"}
           </Link>
         </nav>
       </header>

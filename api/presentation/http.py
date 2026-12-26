@@ -34,7 +34,7 @@ async def session_response(auth, user, request, response, action):
         request.cookies.get('urbex_session')
     )
     await auth.repo.user_activity(
-        user['id'], user.get('telegram_id'), user.get('email'), user.get('name'),
+        user['id'], user.get('telegram_id'), user.get('username') or user.get('email'), user.get('name'),
         action, 'website',
     )
 

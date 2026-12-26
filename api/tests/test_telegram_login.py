@@ -12,10 +12,10 @@ from bootstrap.config import Settings
 BOT_TOKEN = '123456:test-mini-app-token'
 
 
-def mini_app_data(user_id=12345678901, auth_date=None):
+def mini_app_data(user_id=12345678901, auth_date=None, **profile):
     fields = {
         'auth_date': str(auth_date or int(time.time())),
-        'user': json.dumps({'id': user_id, 'first_name': 'Исследователь'}, separators=(',', ':')),
+        'user': json.dumps({'id': user_id, 'first_name': 'Исследователь', **profile}, separators=(',', ':')),
     }
     data_check_string = '\n'.join(f'{key}={value}' for key, value in sorted(fields.items()))
     secret_key = hmac.new(b'WebAppData', BOT_TOKEN.encode(), sha256).digest()
@@ -119,3 +119,52 @@ def test_mini_app_rejects_untrusted_origin_even_with_valid_signature(client, app
     assert response.status_code == 403
     assert response.json()['detail'] == 'Недопустимый источник запроса'
     assert client.get('/api/auth/me').json()['user'] is None
+
+
+@pytest.mark.parametrize('flow', ['mini-app', 'browser'])
+def test_telegram_profile_refreshes_existing_account_and_old_activity(client, admin, app, flow):
+    app.state.config.telegram_bot_token = BOT_TOKEN
+
+    def login(name, username):
+        if flow == 'mini-app':
+            response = client.post('/api/auth/telegram/mini-app', json={
+                'init_data': mini_app_data(first_name=name, last_name='Фамилия', username=username),
+            })
+        else:
+            link = begin(client, app)
+            approve(app, link)
+            with app.state.engine.begin() as c:
+                c.execute(text('UPDATE web_telegram_logins SET display_name=:name, username=:username WHERE link_hash=:hash'),
+                          dict(name=f'{name} Фамилия', username=username, hash=link))
+            response = client.post('/api/auth/telegram/complete')
+        assert response.status_code == 200, response.text
+        client.headers['X-CSRF-Token'] = response.json()['csrf']
+        return response.json()['user']
+
+    user = login('Первое имя', 'first_nick')
+    assert user['username'] == 'first_nick'
+    with app.state.engine.begin() as c:
+        c.execute(text("UPDATE web_users SET role='moderator' WHERE id=:id"), {'id': user['id']})
+        c.execute(text("INSERT INTO users (user_id,name,role_id) VALUES (12345678901,'Старое имя',1) ON CONFLICT (user_id) DO UPDATE SET name=excluded.name"))
+        # Ordinary website mutations have only a web user ID; bot events have a Telegram ID.
+        for source in ('website', 'bot'):
+            c.execute(text('''
+                INSERT INTO web_user_activity (user_id, telegram_id, nickname, name, action, source, result)
+                VALUES (:user_id, :telegram_id, 'old_nick', 'Старое имя', 'profile-test', :source, 'completed')
+            '''), dict(user_id=user['id'] if source == 'website' else None,
+                       telegram_id=12345678901 if source == 'bot' else None, source=source))
+
+    for username in ('new_nick', None):
+        updated = login('Новое имя', username)
+        assert updated['id'] == user['id']
+        assert updated['role'] == 'moderator'
+        assert updated['name'] == 'Новое имя Фамилия'
+        assert updated['username'] == username
+        assert client.get('/api/auth/me').json()['user'] == updated
+        rows = [r for r in admin.get('/api/admin/activity').json()['items'] if r['action'] == 'profile-test']
+        assert len(rows) == 2
+        assert all(r['name'] == updated['name'] and r['nickname'] == username for r in rows)
+        assert all(r['telegram_id'] == 12345678901 and r['user_id'] == user['id'] for r in rows)
+        with app.state.engine.connect() as c:
+            bot_user = c.execute(text('SELECT name, username FROM users WHERE user_id=12345678901')).mappings().one()
+            assert bot_user['name'] == updated['name'] and bot_user['username'] == username

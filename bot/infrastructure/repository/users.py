@@ -1,6 +1,6 @@
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -51,6 +51,19 @@ class UsersRepository:
             )
             await session.commit()
 
+    async def sync_telegram_profile(self, user_id: int, name: str, username: str | None) -> None:
+        async with self.async_session() as session:
+            async with session.begin():
+                await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('telegram_auth:' || CAST(:id AS text),0))"), {'id': str(user_id)})
+                profile = dict(name=name[:100], username=username or None)
+                await session.execute(
+                    insert(User).values(user_id=user_id, role_id=1, **profile)
+                    .on_conflict_do_update(index_elements=[User.user_id], set_=profile)
+                )
+                await session.execute(text(
+                    'UPDATE web_users SET name=:name, username=:username WHERE telegram_id=:id AND NOT deleted'
+                ), dict(profile, id=user_id))
+
     async def get_user(self, user_id: int) -> Optional[dict]:
         async with self.async_session() as session:
             res = await session.execute(
@@ -66,6 +79,7 @@ class UsersRepository:
             return {
                 "id": u.id,
                 "name": u.name,
+                "username": u.username,
                 "user_id": u.user_id,
                 "role": role.name if role else None,
             }

@@ -33,6 +33,8 @@ type Row = Partial<Place> & {
   actor_id?: number;
   user_id?: number;
   nickname?: string | null;
+  username?: string | null;
+  telegram_id?: number | null;
   source?: "website" | "bot";
   result?: "completed" | "error";
   created_at?: string;
@@ -393,7 +395,7 @@ export function AdminView() {
               {rows.map((r) => kind === "activity" ? (
                 <div className="table-row activity-table-row" key={r.id}>
                   <span>#{r.user_id ?? "—"}</span>
-                  <span>{r.nickname ? (r.source === "bot" ? `@${r.nickname}` : r.nickname) : "—"}</span>
+                  <span>{r.nickname ? (r.telegram_id ? `@${r.nickname}` : r.nickname) : "—"}</span>
                   <span>{r.name || "—"}</span>
                   <span>{r.action}</span>
                   <span>{r.source === "bot" ? "Бот" : "Сайт"}</span>
@@ -447,7 +449,7 @@ export function AdminView() {
                       />
                     </strong>
                     <small>
-                      <HighlightMatch text={r.full_address || r.region || r.target || r.target_type || ""}
+                      <HighlightMatch text={(kind === "users" ? (r.username ? `@${r.username}` : r.email) : r.full_address || r.region || r.target || r.target_type) || ""}
                         query={tab === "places" ? searchQuery : ""} />
                     </small>
                     {tab === "places" && searchQuery && r.description && (
