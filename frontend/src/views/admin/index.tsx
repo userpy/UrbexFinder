@@ -6,6 +6,7 @@ import { DeletePlaceDialog } from "./delete-place-dialog";
 import { DeleteCategoryDialog } from "./delete-category-dialog";
 import { DeleteUserDialog } from "./delete-user-dialog";
 import { DeleteActivityDialog } from "./delete-activity-dialog";
+import { ActivityDatePicker } from "./activity-date-picker";
 import { Ban, Trash2, Unlock } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -303,18 +304,10 @@ export function AdminView() {
             )}
             {tab === "activity" && (
               <div className="activity-toolbar">
-                <label>
-                  Дата
-                  <input
-                    type="date"
-                    aria-label="Дата журнала"
-                    value={activityDate}
-                    onChange={(event) => {
-                      setActivityDate(event.target.value);
-                      setPage(1);
-                    }}
-                  />
-                </label>
+                <ActivityDatePicker value={activityDate} onChange={(date) => {
+                  setActivityDate(date);
+                  setPage(1);
+                }} />
                 <Button
                   type="button"
                   variant="outline"
@@ -365,6 +358,7 @@ export function AdminView() {
                 <Button
                   type="button"
                   variant="outline"
+                  className="activity-clear"
                   onClick={() => setActivityDelete({ id: null })}
                 >
                   Очистить журнал
@@ -394,13 +388,13 @@ export function AdminView() {
               )}
               {rows.map((r) => kind === "activity" ? (
                 <div className="table-row activity-table-row" key={r.id}>
-                  <span>#{r.telegram_id ?? r.user_id ?? "—"}</span>
-                  <span>{r.nickname ? (r.telegram_id ? `@${r.nickname}` : r.nickname) : "—"}</span>
-                  <span>{r.name || "—"}</span>
-                  <span>{r.action}</span>
-                  <span>{r.source === "bot" ? "Бот" : "Сайт"}</span>
-                  <span>{r.result === "error" ? "Ошибка" : "Обработано"}</span>
-                  <span>{r.created_at ? new Date(r.created_at).toLocaleString("ru-RU") : "—"}</span>
+                  <span data-label="ID">#{r.telegram_id ?? r.user_id ?? "—"}</span>
+                  <span data-label="Ник / Email">{r.nickname ? (r.telegram_id ? `@${r.nickname}` : r.nickname) : "—"}</span>
+                  <span data-label="Имя" className="activity-name">{r.name || "—"}</span>
+                  <span data-label="Действие" className="activity-action">{r.action}</span>
+                  <span data-label="Источник">{r.source === "bot" ? "Бот" : "Сайт"}</span>
+                  <span data-label="Результат">{r.result === "error" ? "Ошибка" : "Обработано"}</span>
+                  <span data-label="Время">{r.created_at ? new Date(r.created_at).toLocaleString("ru-RU") : "—"}</span>
                   <Button
                     type="button"
                     variant="ghost"
