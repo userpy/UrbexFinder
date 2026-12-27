@@ -1,4 +1,38 @@
+import pytest
 from sqlalchemy import text
+
+
+@pytest.mark.parametrize('source', ['website', 'bot'])
+def test_activity_uses_bot_nickname_when_website_profile_has_none(client, admin, app, source):
+    user = client.post('/api/auth/register', json={
+        'email': 'legacy-telegram@example.com',
+        'name': 'Исследователь',
+        'password': 'test-password-12345',
+    }).json()['user']
+    telegram_id = 12345678902
+    with app.state.engine.begin() as connection:
+        connection.execute(text('''
+            UPDATE web_users SET telegram_id=:telegram_id, username=NULL, email=NULL WHERE id=:id
+        '''), dict(id=user['id'], telegram_id=telegram_id))
+        connection.execute(text('''
+            INSERT INTO users (user_id, name, username, role_id)
+            VALUES (:telegram_id, 'Исследователь', 'explorer', 1)
+            ON CONFLICT (user_id) DO UPDATE SET username=excluded.username
+        '''), dict(telegram_id=telegram_id))
+        activity_id = connection.execute(text('''
+            INSERT INTO web_user_activity (user_id, telegram_id, action, source, result)
+            VALUES (:user_id, :telegram_id, 'legacy-profile', :source, 'completed')
+            RETURNING id
+        '''), dict(user_id=user['id'] if source == 'website' else None,
+                   telegram_id=telegram_id if source == 'bot' else None,
+                   source=source)).scalar_one()
+
+    response = admin.get('/api/admin/activity')
+    assert response.status_code == 200
+    item = next(row for row in response.json()['items'] if row['id'] == activity_id)
+    assert item['telegram_id'] == telegram_id
+    assert item['user_id'] == user['id']
+    assert item['nickname'] == 'explorer'
 
 
 def test_activity_is_admin_only_and_includes_site_registration(client, admin):

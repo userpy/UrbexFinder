@@ -394,7 +394,7 @@ export function AdminView() {
               )}
               {rows.map((r) => kind === "activity" ? (
                 <div className="table-row activity-table-row" key={r.id}>
-                  <span>#{r.user_id ?? "—"}</span>
+                  <span>#{r.telegram_id ?? r.user_id ?? "—"}</span>
                   <span>{r.nickname ? (r.telegram_id ? `@${r.nickname}` : r.nickname) : "—"}</span>
                   <span>{r.name || "—"}</span>
                   <span>{r.action}</span>

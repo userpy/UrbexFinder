@@ -245,7 +245,7 @@ class SqlRepository:
             )
             rows = (await self.session.execute(text('''
                 SELECT a.id, COALESCE(a.user_id, u.id, a.telegram_id) AS user_id,
-                    CASE WHEN u.telegram_id IS NOT NULL THEN u.username
+                    CASE WHEN u.telegram_id IS NOT NULL THEN COALESCE(u.username, b.username)
                          WHEN u.id IS NOT NULL THEN u.email
                          WHEN b.id IS NOT NULL THEN b.username ELSE a.nickname END AS nickname,
                     COALESCE(u.telegram_id, a.telegram_id) AS telegram_id,
@@ -253,7 +253,7 @@ class SqlRepository:
                 FROM web_user_activity a
                 LEFT JOIN web_users u ON u.id = a.user_id
                     OR (a.user_id IS NULL AND u.telegram_id = a.telegram_id)
-                LEFT JOIN users b ON b.user_id = a.telegram_id
+                LEFT JOIN users b ON b.user_id = COALESCE(u.telegram_id, a.telegram_id)
                 ''' + where + '''
                 ORDER BY a.created_at DESC, a.id DESC
                 LIMIT 30 OFFSET :offset
