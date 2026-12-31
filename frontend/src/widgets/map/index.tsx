@@ -62,13 +62,16 @@ export function MapPanel({
 }: Props) {
   const [initial] = useState(() => ({
     center, serverClusters: !!data && !clusterDataLocally, markerMode, clustered,
-    style: style || (rasterFallback ? {
+    style: (rasterFallback ? {
       version: 8 as const,
-      glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-      sources: { osm: { type: "raster" as const, tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxzoom: 19 } },
-      layers: [{ id: "osm", type: "raster" as const, source: "osm" }],
-    } : undefined),
+      sources: { carto: { type: "raster" as const, tiles: [
+        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+      ], tileSize: 256, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>', maxzoom: 19 } },
+      layers: [{ id: "carto", type: "raster" as const, source: "carto" }],
+    } : style || undefined),
   }));
   const [locationError, setLocationError] = useState("");
   const root = useRef<HTMLDivElement>(null),
