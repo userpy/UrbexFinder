@@ -23,10 +23,17 @@ type Props = {
   places: Place[];
   selected: number | null;
   onSelect: (id: number) => void;
+  onSourceSelect?: (point: {
+    id: number;
+    name: string;
+    status: "Расселён" | "Идёт процесс расселения" | "Запланирован" | null;
+    color: string;
+  }) => void;
   onBounds?: (bbox: string, zoom: number) => void;
   onPoint?: (lon: number, lat: number) => void;
   pointHint?: string;
   showLabel?: boolean;
+  labelText?: string;
   editable?: boolean;
   markerDisabled?: boolean;
   center?: [number, number];
@@ -42,17 +49,19 @@ export function MapPanel({
   places,
   selected,
   onSelect,
+  onSourceSelect,
   onBounds,
   onPoint,
   pointHint,
   showLabel = true,
+  labelText,
   editable = false,
   markerDisabled = false,
   center,
   focusBounds,
 }: Props) {
   const [initial] = useState(() => ({
-    center, serverClusters: !!data && !clusterDataLocally, markerMode,
+    center, serverClusters: !!data && !clusterDataLocally, markerMode, clustered,
     style: style || (rasterFallback ? {
       version: 8 as const,
       glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
@@ -76,10 +85,10 @@ export function MapPanel({
   useEffect(() => {
     currentPlaces.current = places;
   }, [places]);
-  const callbacks = useRef({ onSelect, onBounds, onPoint });
+  const callbacks = useRef({ onSelect, onBounds, onPoint, onSourceSelect });
   useEffect(() => {
-    callbacks.current = { onSelect, onBounds, onPoint };
-  }, [onSelect, onBounds, onPoint]);
+    callbacks.current = { onSelect, onBounds, onPoint, onSourceSelect };
+  }, [onSelect, onBounds, onPoint, onSourceSelect]);
   useEffect(() => {
     if (!root.current) return;
     if (!initial.style) return;
@@ -164,7 +173,7 @@ export function MapPanel({
           m.addSource("places", {
             type: "geojson",
             data: { type: "FeatureCollection", features: [] },
-            cluster: !initial.serverClusters,
+            cluster: !initial.serverClusters && initial.clustered,
             clusterRadius: 45,
             clusterMaxZoom: 14,
           });
@@ -178,13 +187,13 @@ export function MapPanel({
               "circle-radius": [
                 "step",
                 ["get", "point_count"],
-                18,
+                22,
                 20,
-                24,
+                28,
                 80,
-                30,
+                34,
               ],
-              "circle-stroke-width": 5,
+              "circle-stroke-width": 4,
               "circle-stroke-color": "#274052",
             },
           });
@@ -195,7 +204,7 @@ export function MapPanel({
             filter: ["has", "point_count"],
             layout: {
               "text-field": ["get", "point_count_abbreviated"],
-              "text-size": 12,
+              "text-size": 14,
               ...(typeof initial.style !== "string" ? { "text-font": ["Noto Sans Regular"] } : {}),
             },
             paint: { "text-color": "#101820" },
@@ -217,7 +226,11 @@ export function MapPanel({
             filter: ["!", ["has", "point_count"]],
             paint: {
               "circle-radius": 8,
-              "circle-color": ["match", ["get", "status"], "planned", "#60a5fa", "in_progress", "#facc15", "completed", "#4ade80", "#94a3b8"],
+              "circle-color": [
+                "coalesce",
+                ["get", "source_color"],
+                ["match", ["get", "status"], "planned", "#60a5fa", "in_progress", "#facc15", "completed", "#4ade80", "#94a3b8"],
+              ],
               "circle-stroke-color": "#101419", "circle-stroke-width": 2,
             },
           });
@@ -237,6 +250,60 @@ export function MapPanel({
               "icon-ignore-placement": true,
             },
           });
+          const sourcePopup = new maplibregl.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            offset: 12,
+          });
+          let sourceCardPinned = false;
+          const showSourceCard = (
+            event: maplibregl.MapLayerMouseEvent,
+            pinned = false,
+          ) => {
+            const properties = event.features?.[0]?.properties;
+            if (
+              typeof properties?.name !== "string" ||
+              typeof properties.source_color !== "string" ||
+              !Number.isSafeInteger(properties.source_id)
+            )
+              return;
+            const card = document.createElement("div");
+            card.className = "map-source-popup";
+            const heading = document.createElement("div");
+            heading.className = "map-source-popup-heading";
+            const name = document.createElement("strong");
+            name.textContent = properties.name;
+            heading.append(name);
+            if (pinned) {
+              const close = document.createElement("button");
+              close.type = "button";
+              close.className = "map-source-popup-close";
+              close.setAttribute("aria-label", "Закрыть карточку");
+              close.textContent = "×";
+              close.addEventListener("click", (clickEvent) => {
+                clickEvent.stopPropagation();
+                sourceCardPinned = false;
+                sourcePopup.remove();
+              });
+              heading.append(close);
+            }
+            card.append(heading);
+            if (pinned) {
+              const id = document.createElement("small");
+              id.textContent = `ID MosMap: ${properties.source_id}`;
+              const status = document.createElement("small");
+              status.textContent =
+                typeof properties.source_status === "string"
+                  ? `Предполагаемый статус: ${properties.source_status}`
+                  : "Статус не определён по данным источника";
+              card.append(id, status);
+            } else {
+              const source = document.createElement("small");
+              source.textContent = "Точка карты MosMap";
+              card.append(source);
+            }
+            sourcePopup.setLngLat(event.lngLat).setDOMContent(card).addTo(m);
+          };
           for (const layer of ["points", "clusters"]) {
             m.on("mouseenter", layer, () => {
               m.getCanvas().style.cursor = "pointer";
@@ -245,9 +312,40 @@ export function MapPanel({
               m.getCanvas().style.cursor = "";
             });
           }
+          m.on("mousemove", "points", (event) => {
+            if (!sourceCardPinned) showSourceCard(event);
+          });
+          m.on("mouseleave", "points", () => {
+            if (!sourceCardPinned) sourcePopup.remove();
+          });
           m.on("click", "points", (e) => {
             const id = e.features?.[0]?.properties?.id;
             if (id) callbacks.current.onSelect(Number(id));
+            else {
+              const properties = e.features?.[0]?.properties;
+              if (
+                typeof properties?.source_id !== "number" ||
+                typeof properties.name !== "string"
+              )
+                return;
+              sourcePopup.remove();
+              sourceCardPinned = false;
+              callbacks.current.onSourceSelect?.({
+                id: properties.source_id,
+                name: properties.name,
+                status:
+                  typeof properties.source_status === "string"
+                    ? properties.source_status as
+                        | "Расселён"
+                        | "Идёт процесс расселения"
+                        | "Запланирован"
+                    : null,
+                color:
+                  typeof properties.source_color === "string"
+                    ? properties.source_color
+                    : "#A855F7",
+              });
+            }
           });
           m.on("click", "clusters", async (e) => {
             const f = e.features?.[0];
@@ -381,6 +479,18 @@ export function MapPanel({
     );
   }, [data, places, ready]);
   useEffect(() => {
+    if (!ready || initial.serverClusters) return;
+    const source = map.current?.getSource("places") as GeoJSONSource | undefined;
+    if (!source || source.getClusterOptions().cluster === clustered) return;
+    let cancelled = false;
+    void source.setClusterOptions({ cluster: clustered }).catch((cause) => {
+      if (cancelled) return;
+      console.error("Map clustering update failed", cause);
+      setError("Не удалось изменить группировку домов. Обновите страницу.");
+    });
+    return () => { cancelled = true; };
+  }, [clustered, ready, initial]);
+  useEffect(() => {
     const m = map.current;
     if (ready && m?.getLayer("points")) {
       const selectedSize = (size: number): maplibregl.ExpressionSpecification => [
@@ -436,7 +546,7 @@ export function MapPanel({
             <Layers size={16} aria-hidden="true" />
           </button>
         ) : <Layers size={14} aria-hidden="true" />}
-        КАРТА ОБЪЕКТОВ <span>•</span> {data?.total ?? places.length} в области
+        {labelText || "КАРТА ОБЪЕКТОВ"} <span>•</span> {data?.total ?? places.length} в области
       </div>}
       {error && (
         <div className="map-error" role="status">

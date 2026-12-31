@@ -93,6 +93,11 @@ def test_source_parser_uses_explicit_facts_only():
     assert record.status == 'completed' and record.demolished
     assert record.completed_at is None  # Check date is not a completion date.
     assert record.latitude == 55.80835 and record.longitude == 37.80434
+    # React separates interpolated numbers with comments/elements; text extraction
+    # inserts whitespace before the comma on current public cards.
+    fragmented = SOURCE_HTML.replace('55.80835, 37.80434', '<span>55.80835</span>, <span>37.80434</span>')
+    parsed = parse_renradar(fragmented, str(record.source_url))
+    assert parsed.latitude == 55.80835 and parsed.longitude == 37.80434
     assert parse_renradar(SOURCE_HTML.replace('Дом снесён', 'В программе реновации'), str(record.source_url)) is None
     assert parse_renradar(SOURCE_HTML.replace('Дом в программе', 'Новостройка'), str(record.source_url)) is None
     with pytest.raises(ValueError):

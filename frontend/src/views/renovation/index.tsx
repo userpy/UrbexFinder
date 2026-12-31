@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Building2, ExternalLink, Search, X } from "lucide-react";
+import { Compass, ExternalLink, X } from "lucide-react";
 import type { FeatureCollection, Point } from "geojson";
 import { api } from "@/shared/api";
 import { MapPanel } from "@/widgets/map";
@@ -31,13 +31,21 @@ type Building = {
   coordinates_source_url: string;
 };
 type Data = FeatureCollection<Point, Building> & { total: number };
+type SourceStatus =
+  | "Расселён"
+  | "Идёт процесс расселения"
+  | "Запланирован";
+type SourceMapData = FeatureCollection<
+  Point,
+  {
+    source_id: number;
+    name: string;
+    icon: string;
+    source_color: string;
+    source_status: SourceStatus | null;
+  }
+> & { total: number };
 type Statistics = {
-  total: number;
-  statuses: Record<Status, number>;
-  districts: string[];
-  areas: { district: string; area: string }[];
-  oldest_checked_at: string | null;
-  last_checked_at: string | null;
   sources: {
     source: string;
     error: string | null;
@@ -57,37 +65,173 @@ type History = {
 };
 const empty: Data = { type: "FeatureCollection", features: [], total: 0 };
 const noPlaces: [] = [];
-const statusKeys = Object.keys(statuses) as Status[];
 const date = (value: string | null) =>
   value ? new Date(value).toLocaleDateString("ru-RU") : "Не указана";
+const dateTime = (value: string | Date | null) =>
+  value
+    ? new Date(value).toLocaleString("ru-RU", {
+        dateStyle: "short",
+        timeStyle: "short",
+      })
+    : "Не указано";
+const sourceMapUrl =
+  "https://marker.mosmap.ru/api/get_objects.php?url=renovation";
+const sourceStatusLegend: { status: SourceStatus; colors: string[] }[] = [
+  { status: "Расселён", colors: ["#4ADE80"] },
+  { status: "Идёт процесс расселения", colors: ["#FACC15"] },
+  { status: "Запланирован", colors: ["#F87171"] },
+];
+const unknownSourceStatusColor = "#A855F7";
+const sourceStatusByColor: Record<string, SourceStatus> = {
+  "#33FF00": "Расселён",
+  "#007700": "Расселён",
+  "#E1A408": "Идёт процесс расселения",
+  "#A22826": "Запланирован",
+};
+const sourceStatusColor: Record<SourceStatus, string> = {
+  Расселён: "#4ADE80",
+  "Идёт процесс расселения": "#FACC15",
+  Запланирован: "#F87171",
+};
+type SourcePoint = {
+  id: number;
+  name: string;
+  status: SourceStatus | null;
+  color: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseSourceMap(value: unknown): SourceMapData {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.points) ||
+    value["all-points"] !== value.points.length ||
+    value.points.length > 10000
+  ) {
+    throw new Error("Источник карты вернул неожиданный формат");
+  }
+
+  const features = value.points.map((point): SourceMapData["features"][number] => {
+    if (
+      !isRecord(point) ||
+      !Array.isArray(point.crd) ||
+      point.crd.length !== 2 ||
+      typeof point.crd[0] !== "number" ||
+      typeof point.crd[1] !== "number" ||
+      typeof point.id !== "number" ||
+      !Number.isSafeInteger(point.id) ||
+      typeof point.name !== "string" ||
+      !point.name.trim() ||
+      typeof point.icon !== "string" ||
+      !point.icon.trim() ||
+      typeof point.color !== "string" ||
+      !/^(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(point.color)
+    ) {
+      throw new Error("Источник карты содержит некорректную точку");
+    }
+
+    const [latitude, longitude] = point.crd;
+    if (
+      latitude < 54.9 ||
+      latitude > 56.5 ||
+      longitude < 36.7 ||
+      longitude > 38.3
+    ) {
+      throw new Error("Источник карты содержит точку вне региона");
+    }
+    const sourceColorFromMosMap = `#${point.color.slice(0, 6).toUpperCase()}`;
+    const sourceStatus =
+      point.icon === "shield-home"
+        ? (sourceStatusByColor[sourceColorFromMosMap] ?? null)
+        : null;
+    const sourceColor = sourceStatus
+      ? sourceStatusColor[sourceStatus]
+      : unknownSourceStatusColor;
+
+    return {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [longitude, latitude] },
+      properties: {
+        source_id: point.id,
+        name: point.name,
+        icon: point.icon,
+        source_color: sourceColor,
+        source_status: sourceStatus,
+      },
+    };
+  });
+
+  return { type: "FeatureCollection", total: features.length, features };
+}
 
 export function Renovation() {
-  const [query, setQuery] = useState("");
-  const [district, setDistrict] = useState("");
-  const [area, setArea] = useState("");
-  const [selectedStatuses, setStatuses] = useState<Status[]>(statusKeys);
   const [bounds, setBounds] = useState("36.7,54.9,38.3,56.5");
   const [data, setData] = useState<Data>(empty);
   const [stats, setStats] = useState<Statistics | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [clustered, setClustered] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [focusBounds, setFocusBounds] =
-    useState<[number, number, number, number]>();
-  const [suggestions, setSuggestions] = useState<Building[]>([]);
-  const [searchError, setSearchError] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
   const [resultVersion, setResultVersion] = useState("");
-  const params = new URLSearchParams();
-  if (district) params.set("district", district);
-  if (area) params.set("area", area);
-  if (query.trim()) params.set("q", query.trim());
-  for (const status of selectedStatuses) params.append("status", status);
-  const filterKey = params.toString();
-  const requestKey = `${bounds}|${filterKey}|${selectedStatuses.length}|${retry}`;
+  const [sourceMap, setSourceMap] = useState<SourceMapData | null>(null);
+  const [sourceMapError, setSourceMapError] = useState("");
+  const [sourceLoadedAt, setSourceLoadedAt] = useState<Date | null>(null);
+  const [sourceStatusEnabled, setSourceStatusEnabled] = useState<
+    Record<SourceStatus | "Не определён", boolean>
+  >({
+    Расселён: true,
+    "Идёт процесс расселения": true,
+    Запланирован: true,
+    "Не определён": true,
+  });
+  const [sourceSelected, setSourceSelected] = useState<SourcePoint | null>(null);
+  const filterKey = "";
+  const requestKey = `${bounds}|${filterKey}|${retry}`;
   const busy = loading || resultVersion !== requestKey;
+  const visibleSourceMap = sourceMap
+    ? {
+        ...sourceMap,
+        total: sourceMap.features.filter(({ properties }) => {
+          const status = properties.source_status ?? "Не определён";
+          return sourceStatusEnabled[status];
+        }).length,
+        features: sourceMap.features.filter(({ properties }) => {
+          const status = properties.source_status ?? "Не определён";
+          return sourceStatusEnabled[status];
+        }),
+      }
+    : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadSourceMap() {
+      try {
+        const response = await fetch(sourceMapUrl, {
+          signal: controller.signal,
+        });
+        if (!response.ok)
+          throw new Error(`Источник карты ответил HTTP ${response.status}`);
+        const result = parseSourceMap(await response.json());
+        if (!controller.signal.aborted) {
+          setSourceMap(result);
+          setSourceLoadedAt(new Date());
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted)
+          setSourceMapError(
+            cause instanceof Error
+              ? cause.message
+              : "Не удалось загрузить точки внешней карты",
+          );
+      }
+    }
+    void loadSourceMap();
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,7 +246,6 @@ export function Renovation() {
           { signal: controller.signal },
         );
         const loadMap = async () => {
-          if (!selectedStatuses.length) return empty;
           const result: Data = { ...empty, features: [] };
           for (let offset = 0; ; offset += 1000) {
             const page = await api<Data>(
@@ -127,15 +270,7 @@ export function Renovation() {
         ]);
         if (controller.signal.aborted) return;
         setData(collection);
-        setStats(
-          selectedStatuses.length
-            ? statistics
-            : {
-                ...statistics,
-                total: 0,
-                statuses: { planned: 0, in_progress: 0, completed: 0 },
-              },
-        );
+        setStats(statistics);
         setResultVersion(requestKey);
       } catch (cause) {
         if (!controller.signal.aborted)
@@ -152,54 +287,13 @@ export function Renovation() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [filterKey, bounds, selectedStatuses.length, retry, requestKey]);
+  }, [filterKey, bounds, retry, requestKey]);
 
-  // Address search spans Moscow, independently of the visible map bounds.
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      if (query.trim().length < 3 || !selectedStatuses.length) {
-        setSuggestions([]);
-        return;
-      }
-      try {
-        const result = await api<{ items: Building[] }>(
-          `/renovation/buildings?${filterKey}&limit=8`,
-          { signal: controller.signal },
-        );
-        if (!controller.signal.aborted) {
-          setSuggestions(result.items);
-          setSearchError("");
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setSuggestions([]);
-          setSearchError("Поиск временно недоступен");
-        }
-      }
-    }, 300);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, filterKey, selectedStatuses.length]);
-
-  function choose(building: Building) {
-    setSelected(building.id);
-    setSearchOpen(false);
-    setFocusBounds([
-      building.longitude - 0.003,
-      building.latitude - 0.002,
-      building.longitude + 0.003,
-      building.latitude + 0.002,
-    ]);
-    setShowFilters(false);
-  }
   return (
     <main className="renovation-page">
       <aside
-        className={`renovation-sidebar ${showFilters ? "is-open" : ""}`}
-        aria-label="Поиск и фильтры домов"
+        className="renovation-sidebar"
+        aria-label="Фильтр выселенок"
       >
         <div className="renovation-heading">
           <span className="eyebrow">РЕНОВАЦИЯ · МОСКВА</span>
@@ -210,126 +304,50 @@ export function Renovation() {
           </p>
         </div>
         <div className="renovation-filters">
-          <div
-            className="search"
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget))
-                setSearchOpen(false);
-            }}
+          <section
+            className="renovation-map-statuses"
+            aria-label="Предполагаемые статусы MosMap"
           >
-            <Search size={16} aria-hidden="true" />
-            <input
-              aria-label="Поиск по адресу"
-              placeholder="Улица, дом, корпус"
-              value={query}
-              maxLength={250}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSearchOpen(true);
-              }}
-              onFocus={() => setSearchOpen(true)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setSearchOpen(false);
-              }}
-            />
-            {searchOpen && query.trim().length >= 3 && (
-              <div className="search-suggestions">
-                <div className="suggestion-heading">По всей Москве</div>
-                {suggestions.map((building) => (
-                  <button key={building.id} onClick={() => choose(building)}>
-                    <span>
-                      <strong>{building.address}</strong>
-                      <small>{building.area}</small>
-                    </span>
-                  </button>
-                ))}
-                {!suggestions.length && (
-                  <p>{searchError || "Нет подходящих адресов"}</p>
-                )}
-              </div>
-            )}
-          </div>
-          <fieldset className="renovation-statuses">
-            <legend>Статус расселения</legend>
-            {statusKeys.map((key) => (
-              <label key={key}>
+            <h2>Статусы точек</h2>
+            {sourceStatusLegend.map(({ status, colors }) => (
+              <label key={status}>
                 <input
                   type="checkbox"
-                  checked={selectedStatuses.includes(key)}
-                  onChange={(e) =>
-                    setStatuses((current) =>
-                      e.target.checked
-                        ? [...current, key]
-                        : current.filter((s) => s !== key),
-                    )
+                  checked={sourceStatusEnabled[status]}
+                  onChange={(event) =>
+                    setSourceStatusEnabled((current) => ({
+                      ...current,
+                      [status]: event.target.checked,
+                    }))
                   }
                 />
                 <span
                   className="renovation-dot"
-                  style={{ background: statuses[key].color }}
+                  style={{ backgroundColor: colors[0] }}
+                  aria-hidden="true"
                 />
-                <span>{statuses[key].label}</span>
-                <strong>{stats ? stats.statuses[key] : "—"}</strong>
+                {status}
               </label>
             ))}
-          </fieldset>
-          <label>
-            Округ
-            <select
-              aria-label="Округ"
-              value={district}
-              onChange={(e) => {
-                setDistrict(e.target.value);
-                setArea("");
-              }}
-            >
-              <option value="">Все округа</option>
-              {stats?.districts.map((d) => (
-                <option key={d}>{d}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Район
-            <select
-              aria-label="Район"
-              value={area}
-              onChange={(e) => setArea(e.target.value)}
-            >
-              <option value="">Все районы</option>
-              {stats?.areas
-                .filter((a) => !district || a.district === district)
-                .map((a) => (
-                  <option key={`${a.district}-${a.area}`} value={a.area}>
-                    {a.area}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <button
-            className="renovation-reset"
-            onClick={() => {
-              setQuery("");
-              setDistrict("");
-              setArea("");
-              setStatuses(statusKeys);
-            }}
-          >
-            Сбросить фильтры
-          </button>
-          <div className="renovation-summary" aria-live="polite">
-            {busy && !error
-              ? "Обновляем видимую область…"
-              : `Домов в области карты: ${data.total}`}
-            {stats?.oldest_checked_at && (
-              <small>
-                Проверены {date(stats.oldest_checked_at)}
-                {date(stats.oldest_checked_at) !== date(stats.last_checked_at)
-                  ? ` — ${date(stats.last_checked_at)}`
-                  : ""}
-              </small>
-            )}
-          </div>
+            <label>
+              <input
+                type="checkbox"
+                checked={sourceStatusEnabled["Не определён"]}
+                onChange={(event) =>
+                  setSourceStatusEnabled((current) => ({
+                    ...current,
+                    "Не определён": event.target.checked,
+                  }))
+                }
+              />
+              <span
+                className="renovation-dot"
+                style={{ backgroundColor: unknownSourceStatusColor }}
+                aria-hidden="true"
+              />
+              Не определён
+            </label>
+          </section>
           {error && (
             <div className="renovation-notice" role="alert">
               {error}. Показаны последние загруженные данные.{" "}
@@ -337,80 +355,118 @@ export function Renovation() {
             </div>
           )}
           {stats?.sources.some((s) => s.error) && (
-            <p className="renovation-notice">
+            <p className="renovation-notice" role="alert">
               Источник временно недоступен. Сохранены последние успешно
               полученные сведения.
             </p>
           )}
           {!busy && !error && !data.total && (
             <p className="renovation-notice">
-              Подтверждённых объектов в этой области с выбранными фильтрами нет.
-              {!stats?.sources.length
-                ? " Данные ещё не загружены из источников."
-                : " Попробуйте изменить фильтры или масштаб карты."}
+              Подтверждённых объектов в нашем каталоге в этой области нет.
+              Попробуйте изменить масштаб карты.
             </p>
           )}
-        </div>
-        <div className="renovation-results" aria-label="Дома в видимой области">
-          {data.features.slice(0, 100).map(({ properties: b }) => (
-            <button
-              key={b.id}
-              className="renovation-result"
-              onClick={() => choose(b)}
-              aria-pressed={selected === b.id}
-            >
-              <span
-                className="renovation-dot"
-                style={{ background: statuses[b.status].color }}
-              />
-              <span>
-                {b.address}
-                <small>
-                  {b.area} · {statuses[b.status].label}
-                </small>
-              </span>
-            </button>
-          ))}
-          {data.features.length > 100 && (
-            <p>
-              В списке первые 100 домов. Приблизьте карту или используйте поиск.
+          {sourceMapError && (
+            <p className="renovation-notice" role="alert">
+              {sourceMapError}. Точки из внешнего источника не показаны.
             </p>
           )}
         </div>
       </aside>
       <section className="renovation-map" aria-label="Карта выселенок Москвы">
         <MapPanel
-          data={data}
+          data={visibleSourceMap ?? data}
           places={noPlaces}
           markerMode="renovation"
           clusterDataLocally
+          clustered={clustered}
           rasterFallback
-          selected={selected}
+          selected={sourceSelected?.id ?? selected}
           onSelect={setSelected}
+          onSourceSelect={(point) => {
+            setSelected(null);
+            setSourceSelected(point);
+          }}
           onBounds={setBounds}
-          focusBounds={focusBounds}
-          showLabel={false}
+          showLabel
+          labelText="КАРТА ВЫСЕЛЕНОК"
+          onClusterChange={setClustered}
           pointHint="Нажмите на маркер, чтобы открыть карточку дома"
         />
-        <button
-          className="renovation-mobile-toggle"
-          onClick={() => setShowFilters(!showFilters)}
-          aria-expanded={showFilters}
-        >
-          {showFilters ? <X size={16} /> : <Building2 size={16} />}{" "}
-          {showFilters ? "К карте" : "Поиск и фильтры"}
-        </button>
         <div className="renovation-map-caption">
-          {busy && !error ? "Загрузка…" : `Домов: ${data.total}`} · Москва
+          {sourceMap
+            ? `Точки MosMap: ${sourceMap.total}`
+            : busy && !error
+              ? "Загрузка…"
+              : `Домов: ${data.total}`}{" "}
+          · <a href={sourceMapUrl} target="_blank" rel="noreferrer">Источник MosMap</a>
         </div>
-        {selected !== null && (
-          <BuildingCard
-            key={selected}
-            id={selected}
-            close={() => setSelected(null)}
-          />
-        )}
       </section>
+      {selected !== null ? (
+        <BuildingCard
+          key={selected}
+          id={selected}
+          close={() => setSelected(null)}
+        />
+      ) : sourceSelected ? (
+        <section
+          className="renovation-card renovation-detail renovation-source-card"
+          aria-label="Карточка точки MosMap"
+        >
+          <div className="renovation-detail-top">
+            <button
+              className="renovation-close"
+              onClick={() => setSourceSelected(null)}
+              aria-label="Закрыть карточку"
+            >
+              <X size={20} />
+            </button>
+          </div>
+          <div className="renovation-detail-body">
+            <span className="eyebrow">MOSMAP · ТОЧКА КАРТЫ</span>
+            <h2>{sourceSelected.name}</h2>
+            <p className="renovation-card-status">
+              <span
+                className="renovation-dot"
+                style={{ background: sourceSelected.color }}
+              />
+              {sourceSelected.status ?? "Не определён"}
+            </p>
+            <dl>
+              <dt>ID MosMap</dt>
+              <dd>{sourceSelected.id}</dd>
+            </dl>
+            <h3>Таймлайн статуса</h3>
+            <ol className="renovation-history">
+              <li>
+                <time>{dateTime(sourceLoadedAt)}</time>
+                <span>
+                  Текущее состояние: {sourceSelected.status ?? "Не определён"}
+                </span>
+                <small>
+                  Запрос к MosMap
+                  {sourceSelected.status
+                    ? " · статус предполагается по цвету"
+                    : " · статус не определён"}
+                </small>
+              </li>
+            </ol>
+          </div>
+        </section>
+      ) : (
+        <aside className="renovation-detail detail-idle" aria-label="Карточка не выбрана">
+          <Compass size={42} />
+          <span className="eyebrow">КАРТА ВЫСЕЛЕНОК</span>
+          <h2>
+            Выберите точку
+            <br />
+            для просмотра статуса
+          </h2>
+          <p>Нажмите на маркер или используйте поиск по адресу.</p>
+          <div className="idle-line" />
+          <small>Статусы MosMap имеют оценочный характер.</small>
+        </aside>
+      )}
     </main>
   );
 }
@@ -453,7 +509,7 @@ function BuildingCard({ id, close }: { id: number; close: () => void }) {
   }, [id, retry]);
   return (
     <section
-      className="renovation-card"
+      className="renovation-card renovation-detail"
       aria-label="Карточка здания"
       onKeyDown={(e) => {
         if (e.key === "Escape") close();
@@ -497,6 +553,8 @@ function BuildingCard({ id, close }: { id: number; close: () => void }) {
             <dd>{date(building.source_verified_at)}</dd>
             <dt>Последняя проверка</dt>
             <dd>{date(building.last_checked_at)}</dd>
+            <dt>Время запроса к источнику</dt>
+            <dd>{dateTime(building.last_checked_at)}</dd>
           </dl>
           <p className="renovation-evidence">{building.evidence}</p>
           <div className="renovation-source-links">

@@ -48,7 +48,7 @@ def parse_renradar(html, url):
         raise ValueError('Missing source verification date')
     verified_at = datetime(int(verified[3]), MONTHS.index(verified[2]) + 1, int(verified[1]), tzinfo=ZoneInfo('Europe/Moscow'))
     main = tree.css_first('main')
-    coordinates = re.search(r'Координаты дома:\s*([\d.]+),\s*([\d.]+)', main.text(separator=' ', strip=True))
+    coordinates = re.search(r'Координаты дома:\s*([\d.]+)\s*,\s*([\d.]+)', main.text(separator=' ', strip=True))
     source_link = next((a.attributes['href'] for a in main.css('a[href]')
                         if urlparse(a.attributes['href']).hostname == 'fr.mos.ru'), None)
     if not source_link:
