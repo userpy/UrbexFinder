@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Compass, Map, Plus, Route, UserRound, ShieldCheck } from "lucide-react";
+import { Compass, Map, Plus, Route, UserRound, ShieldCheck, Building2 } from "lucide-react";
 import { useSession } from "@/entities/session";
 export function Header() {
   const { user, loading, authError } = useSession();
@@ -19,6 +19,7 @@ export function Header() {
             <Map size={16} />
             Карта
           </Link>
+          <Link href="/renovation"><Building2 size={16} aria-hidden="true" />Выселенки</Link>
           {user && (
             <>
               <Link href="/routes">

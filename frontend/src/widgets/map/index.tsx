@@ -16,6 +16,9 @@ const style = process.env.NEXT_PUBLIC_MAP_STYLE_URL;
 type Props = {
   data?: FeatureCollection<Point> & { total: number };
   clustered?: boolean;
+  markerMode?: "category" | "renovation";
+  clusterDataLocally?: boolean;
+  rasterFallback?: boolean;
   onClusterChange?: (enabled: boolean) => void;
   places: Place[];
   selected: number | null;
@@ -32,6 +35,9 @@ type Props = {
 export function MapPanel({
   data,
   clustered = true,
+  markerMode = "category",
+  clusterDataLocally = false,
+  rasterFallback = false,
   onClusterChange,
   places,
   selected,
@@ -45,12 +51,21 @@ export function MapPanel({
   center,
   focusBounds,
 }: Props) {
-  const [initial] = useState(() => ({ center, serverClusters: !!data }));
+  const [initial] = useState(() => ({
+    center, serverClusters: !!data && !clusterDataLocally, markerMode,
+    style: style || (rasterFallback ? {
+      version: 8 as const,
+      glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+      sources: { osm: { type: "raster" as const, tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxzoom: 19 } },
+      layers: [{ id: "osm", type: "raster" as const, source: "osm" }],
+    } : undefined),
+  }));
   const [locationError, setLocationError] = useState("");
   const root = useRef<HTMLDivElement>(null),
     map = useRef<maplibregl.Map | null>(null),
     [error, setError] = useState(
-      style
+      initial.style
         ? ""
         : "Картографическая подложка не настроена. Список и поиск доступны.",
     ),
@@ -67,14 +82,14 @@ export function MapPanel({
   }, [onSelect, onBounds, onPoint]);
   useEffect(() => {
     if (!root.current) return;
-    if (!style) return;
+    if (!initial.style) return;
     let m: maplibregl.Map;
     let disposed = false;
     async function initialize() {
       try {
         const maplibregl = await import("maplibre-gl");
-        if (disposed || !root.current || !style) return;
-        const markerKeys = Object.keys(categoryVisuals) as Array<
+        if (disposed || !root.current || !initial.style) return;
+        const markerKeys = (initial.markerMode === "renovation" ? [] : Object.keys(categoryVisuals)) as Array<
           keyof typeof categoryVisuals
         >;
         const markers = (
@@ -97,14 +112,14 @@ export function MapPanel({
             }),
           )
         ).filter((marker): marker is NonNullable<typeof marker> => marker !== null);
-        if (!markers.some((marker) => marker.key === "other")) {
+        if (initial.markerMode !== "renovation" && !markers.some((marker) => marker.key === "other")) {
           throw new Error("Marker rendering unavailable");
         }
         if (disposed) return;
         maplibregl.setWorkerUrl("/vendor/maplibre/maplibre-gl-worker.mjs");
         m = new maplibregl.Map({
           container: root.current,
-          style,
+          style: initial.style,
           center: initial.center || [37.62, 55.75],
           zoom: initial.center ? 12 : 9,
           attributionControl: { compact: false },
@@ -181,6 +196,7 @@ export function MapPanel({
             layout: {
               "text-field": ["get", "point_count_abbreviated"],
               "text-size": 12,
+              ...(typeof initial.style !== "string" ? { "text-font": ["Noto Sans Regular"] } : {}),
             },
             paint: { "text-color": "#101820" },
           });
@@ -196,7 +212,16 @@ export function MapPanel({
               "circle-stroke-color": "#ffffff",
             },
           });
-          m.addLayer({
+          if (initial.markerMode === "renovation") m.addLayer({
+            id: "points", type: "circle", source: "places",
+            filter: ["!", ["has", "point_count"]],
+            paint: {
+              "circle-radius": 8,
+              "circle-color": ["match", ["get", "status"], "planned", "#60a5fa", "in_progress", "#facc15", "completed", "#4ade80", "#94a3b8"],
+              "circle-stroke-color": "#101419", "circle-stroke-width": 2,
+            },
+          });
+          else m.addLayer({
             id: "points",
             type: "symbol",
             source: "places",
@@ -361,7 +386,9 @@ export function MapPanel({
       const selectedSize = (size: number): maplibregl.ExpressionSpecification => [
         "case", ["==", ["get", "id"], selected ?? -1], size * 1.2, size,
       ];
-      m.setLayoutProperty("points", "icon-size", clustered ? selectedSize(1) : [
+      if (initial.markerMode === "renovation") {
+        m.setPaintProperty("points", "circle-radius", selectedSize(8));
+      } else m.setLayoutProperty("points", "icon-size", clustered ? selectedSize(1) : [
         "interpolate", ["linear"], ["zoom"],
         3, selectedSize(0.3),
         8, selectedSize(0.5),
@@ -371,7 +398,7 @@ export function MapPanel({
       const selectedRadius = (radius: number): maplibregl.ExpressionSpecification => [
         "case", ["==", ["get", "id"], selected ?? -1], radius, 0,
       ];
-      m.setPaintProperty("point-selection", "circle-radius", clustered ? selectedRadius(23) : [
+      m.setPaintProperty("point-selection", "circle-radius", clustered ? selectedRadius(initial.markerMode === "renovation" ? 13 : 23) : [
         "interpolate", ["linear"], ["zoom"],
         3, selectedRadius(7),
         8, selectedRadius(11.5),
@@ -385,7 +412,7 @@ export function MapPanel({
         0,
       ]);
     }
-  }, [selected, ready, clustered]);
+  }, [selected, ready, clustered, initial]);
   useEffect(() => {
     if (!ready || !map.current || !focusBounds || dragging.current) return;
     const [west, south, east, north] = focusBounds;

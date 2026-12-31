@@ -4,6 +4,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 from bootstrap.config import Settings
 from infrastructure.db.models import Base
+from infrastructure.renovation import models as renovation_models  # noqa: F401
 
 config = context.config
 engine = create_engine(config.attributes.get('database_url') or Settings().database_url)

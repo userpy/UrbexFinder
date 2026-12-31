@@ -21,6 +21,9 @@ from sqlalchemy.exc import IntegrityError
 from domain.rules import DomainError
 from infrastructure.storage.s3 import S3Storage
 from presentation.http import router
+from presentation.renovation import router as renovation_router
+from infrastructure.renovation.repository import RenovationRepository
+from infrastructure.renovation.worker import run_worker, configured_sources
 from .config import Settings
 from .dependencies import request_context
 from infrastructure.storage.s3 import sanitize_photo, MAX_PHOTO_BYTES
@@ -33,6 +36,7 @@ def create_app(config=None, storage=None):
     @asynccontextmanager
     async def lifespan(app):
         task = None
+        renovation_task = None
         async def synchronize():
             while True:
                 try:
@@ -44,9 +48,15 @@ def create_app(config=None, storage=None):
             # Initial indexing also has a CLI command; requests can still browse
             # PostgreSQL while ES is unavailable. Text search reports HTTP 503.
             task = asyncio.create_task(synchronize())
+        if config.renovation_sync_enabled and config.environment != "test" and configured_sources(config):
+            renovation_task = asyncio.create_task(run_worker(app.state.async_engine, config))
         try:
             yield
         finally:
+            if renovation_task:
+                renovation_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await renovation_task
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -64,6 +74,7 @@ def create_app(config=None, storage=None):
     app.state.engine = create_engine(config.database_url, pool_pre_ping=True)
     app.state.async_engine = create_request_engine(config.database_url)
     app.state.sessions = async_sessionmaker(app.state.async_engine, expire_on_commit=False)
+    app.state.renovation = RenovationRepository(app.state.sessions)
     app.state.urban3p_image = fetch_image
     def raw_report_events(place, refresh=False):
         def operation(runtime):
@@ -157,6 +168,7 @@ def create_app(config=None, storage=None):
         return JSONResponse({'detail': 'Запись уже существует или связана с другими данными'}, status_code=409)
 
     app.include_router(router)
+    app.include_router(renovation_router)
     return app
 
 

@@ -720,3 +720,56 @@ body {
 .place-nonexistent p{margin:6px 0;font-size:11px}
 .place-nonexistent [role=alert]{color:#f08f8f}
 .place-nonexistent [role=status]:empty{display:none}
+
+/* Renovation reuses the map, palette and Telegram viewport supplied by the shell. */
+.renovation-page { display: flex; height: calc(var(--app-viewport-height, 100dvh) - 48px - var(--app-safe-area-top, 0px) - var(--app-safe-area-bottom, 0px)); min-height: 420px; }
+.renovation-sidebar { width: 350px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; }
+.renovation-heading { padding: 26px 22px 14px; }
+.renovation-heading h1 { font-size: 27px; margin: 10px 0; }
+.renovation-heading p, .renovation-notice { font-size: 12px; color: var(--muted); }
+.renovation-filters { padding: 0 22px 18px; }
+.renovation-statuses { border: 0; padding: 0; margin: 0 0 18px; }
+.renovation-statuses legend { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.renovation-statuses label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; padding: 8px 0; cursor: pointer; }
+.renovation-statuses input { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+.renovation-statuses strong { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.renovation-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.renovation-reset, .renovation-notice button { color: var(--accent); padding: 6px 0; font-size: 12px; }
+.renovation-summary { color: var(--muted); border-top: 1px solid var(--border); padding-top: 14px; margin-top: 12px; font-size: 12px; }
+.renovation-summary small { display: block; margin-top: 4px; }
+.renovation-notice { margin: 12px 0 0; }
+.renovation-results > p { padding: 16px; font-size: 12px; color: var(--muted); }
+.renovation-result { display: flex; gap: 10px; align-items: baseline; padding: 16px 22px; text-align: left; width: 100%; border-top: 1px solid var(--border); font-size: 13px; }
+.renovation-result:hover, .renovation-result[aria-pressed="true"] { background: #1c2834; }
+.renovation-result small { display: block; color: var(--muted); margin-top: 5px; }
+.renovation-map { position: relative; flex: 1; min-width: 0; }
+.renovation-map-caption { position: absolute; top: 16px; left: 16px; padding: 8px 12px; background: #18212deb; border: 1px solid var(--border); font-size: 11px; pointer-events: none; }
+.renovation-card { position: absolute; z-index: 4; left: 16px; top: 64px; bottom: auto; max-height: calc(100% - 88px); width: min(390px, calc(100% - 32px)); padding: 24px; background: var(--panel); border: 1px solid #405365; border-radius: 6px; box-shadow: 0 12px 32px #0006; overflow-y: auto; overscroll-behavior: contain; }
+.renovation-close { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; display: grid; place-items: center; }
+.renovation-card .eyebrow { display: block; padding-right: 20px; }
+.renovation-card h2 { margin: 14px 0; font-size: 22px; }
+.renovation-card-status { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.renovation-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12px; }
+.renovation-card dt { color: var(--muted); }
+.renovation-card dd { margin: 0; }
+.renovation-evidence { border-left: 2px solid var(--accent); padding-left: 10px; font-size: 12px; }
+.renovation-source-links { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
+.renovation-source-links a { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.renovation-history { padding-left: 16px; font-size: 12px; }
+.renovation-history li { padding: 0 0 14px 4px; }
+.renovation-history time, .renovation-history span, .renovation-history a { display: block; }
+.renovation-history time { color: var(--muted); font-size: 11px; }
+.renovation-mobile-toggle { display: none; }
+[data-telegram-mini-app] .renovation-page { height: max(0px, calc(var(--app-content-height) - var(--app-header-height))); min-height: 0; }
+@media (max-width: 1000px) { .header nav { gap: 14px; } }
+@media (max-width: 760px) {
+  .renovation-page { height: calc(var(--app-viewport-height, 100dvh) - 56px - var(--app-safe-area-top, 0px) - var(--app-safe-area-bottom, 0px)); min-height: 0; position: relative; }
+  .renovation-sidebar { position: absolute; z-index: 5; inset: 56px 0 0; width: 100%; display: none; border: 0; padding-bottom: 16px; }
+  .renovation-sidebar.is-open { display: block; }
+  .renovation-heading { padding-top: 16px; }
+  .renovation-mobile-toggle { position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 8px; z-index: 6; padding: 10px 12px; border: 1px solid #405365; border-radius: 5px; background: var(--panel); font-size: 12px; min-height: 40px; }
+  .renovation-map-caption { top: 15px; right: 10px; left: auto; max-width: 40%; }
+  .renovation-card { top: auto; bottom: 24px; left: 12px; width: calc(100% - 24px); max-height: calc(100% - 90px); padding: 20px; }
+  .renovation-card h2 { font-size: 20px; }
+  .renovation-card .eyebrow { padding-right: 30px; }
+}

@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     searxng_url: str = ''
     semantic_url: str = ''
     vk_access_token: str = ''
+    renovation_sync_enabled: bool = True
+    renovation_renradar_enabled: bool = False
+    renovation_feed_url: str = ''
+    renovation_geocoder_url: str = ''
     environment: str = 'development'
 
     @field_validator('origin')
