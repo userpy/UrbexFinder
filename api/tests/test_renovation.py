@@ -478,6 +478,20 @@ async def test_confirmed_facts_replace_estimates_and_cannot_be_overwritten(renov
         assert len((await session.scalars(select(History))).all()) == 2
 
 
+@pytest.mark.asyncio
+async def test_disabled_sources_are_removed_from_sync_statistics(renovation_db):
+    engine, sessions = renovation_db
+    async with sessions.begin() as session:
+        session.add(SyncState(source='renradar', error='ReadError'))
+    await synchronize(
+        engine,
+        SimpleNamespace(origin='http://localhost', renovation_geocoder_url=''),
+        sources=[Source()],
+    )
+    async with sessions() as session:
+        assert await session.get(SyncState, 'renradar') is None
+
+
 def test_mosmap_and_renradar_can_be_enabled_together():
     from infrastructure.renovation.worker import configured_sources
     config = Settings(renovation_mosmap_enabled=True, renovation_renradar_enabled=True, renovation_feed_url='')

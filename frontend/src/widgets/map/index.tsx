@@ -12,7 +12,9 @@ import {
 } from "@/entities/place";
 import { Crosshair, Layers } from "lucide-react";
 import { locationControl } from "./location-control";
-const style = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "/osm-style.json";
+const configuredStyle = process.env.NEXT_PUBLIC_MAP_STYLE_URL || "/osm-style.json";
+const separator = configuredStyle.includes("?") ? "&" : "?";
+const style = `${configuredStyle}${separator}v=20270102-dark`;
 type Props = {
   data?: FeatureCollection<Point> & { total: number };
   clustered?: boolean;

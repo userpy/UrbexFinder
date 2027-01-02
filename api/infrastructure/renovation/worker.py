@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 import httpx
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from .models import SyncState, Building
 from .sources import RenRadar, JsonFeed, USER_AGENT
@@ -30,9 +30,15 @@ def configured_sources(config):
 
 async def synchronize(engine, config, *, force=False, sources=None):
     sources = configured_sources(config) if sources is None else sources
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    active_names = {source.name for source in sources}
+    async with sessions.begin() as session:
+        if active_names:
+            await session.execute(delete(SyncState).where(SyncState.source.not_in(active_names)))
+        else:
+            await session.execute(delete(SyncState))
     if not sources:
         return {'configured': False}
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
     results = {}
     # One lock across providers and API replicas. The dedicated connection has
     # no open transaction during network I/O; imports themselves are atomic.
