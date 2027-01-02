@@ -11,6 +11,7 @@ from domain.rules import DomainError
 from infrastructure.db.locations import component_filter, resolve_locations
 from infrastructure.db.models import MODELS, Place, Favorite, Category, Itinerary
 from infrastructure.db.models import FeatureSetting
+from infrastructure.renovation.models import RenovationSyncSettings, SyncState
 from infrastructure.features import read_features
 
 
@@ -38,6 +39,23 @@ class SqlRepository:
     async def set_feature(self, key, enabled):
         await self.session.execute(pg_insert(FeatureSetting).values(key=key, enabled=enabled)
                                   .on_conflict_do_update(index_elements=['key'], set_={'enabled': enabled}))
+
+    async def renovation_sync_settings(self):
+        settings = await self.session.get(RenovationSyncSettings, 1)
+        last_started_at = await self.session.scalar(select(func.max(SyncState.last_attempt_at)))
+        return {
+            'interval_minutes': settings.interval_minutes if settings else 1440,
+            'last_started_at': last_started_at,
+        }
+
+    async def set_renovation_sync_interval(self, interval_minutes):
+        await self.session.execute(
+            pg_insert(RenovationSyncSettings)
+            .values(id=1, interval_minutes=interval_minutes)
+            .on_conflict_do_update(
+                index_elements=['id'], set_={'interval_minutes': interval_minutes}
+            )
+        )
 
     async def nonexistent_state(self, place_id, user_id=None):
         count = await self.session.scalar(text(

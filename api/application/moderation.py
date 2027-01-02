@@ -24,6 +24,19 @@ class ModerationService:
                               'Включено' if enabled else 'Выключено')
         return await self.repo.features()
 
+    async def renovation_sync_settings(self, actor):
+        actor.require('admin')
+        return await self.repo.renovation_sync_settings()
+
+    async def set_renovation_sync_interval(self, actor, interval_minutes):
+        actor.require('admin')
+        await self.repo.set_renovation_sync_interval(interval_minutes)
+        await self.repo.audit(
+            actor.id, 'renovation.schedule.update', 'renovation_sync_settings',
+            f'{interval_minutes}m',
+        )
+        return await self.repo.renovation_sync_settings()
+
     async def import_kml(self, actor, category_id, data):
         actor.require('moderator', 'admin')
         category = await self.repo.get('categories', category_id, lock=True)

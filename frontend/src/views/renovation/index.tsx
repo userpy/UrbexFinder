@@ -212,7 +212,10 @@ function RenovationMap() {
           <h1>Карта выселенок</h1>
           <p>
             Статусы расселения по опубликованным сведениям. Снесённые дома
-            скрыты. Статусы MosMap предполагаются по цвету.
+            скрыты. Статусы MosMap предполагаются по цвету.{" "}
+            <a href={sourceMapUrl} target="_blank" rel="noreferrer">
+              Источник MosMap
+            </a>
           </p>
         </div>
         <div className="renovation-filters">
@@ -281,20 +284,10 @@ function RenovationMap() {
           selected={selected}
           onSelect={setSelected}
           onBounds={setBounds}
-          showLabel
-          labelText="КАРТА ВЫСЕЛЕНОК"
+          showLabel={false}
           onClusterChange={setClustered}
           pointHint="Нажмите на маркер, чтобы открыть карточку дома"
         />
-        <div className="renovation-map-caption">
-          {busy && !error
-            ? "Загрузка…"
-            : `Домов: ${visibleData.features.length}`}{" "}
-          ·{" "}
-          <a href={sourceMapUrl} target="_blank" rel="noreferrer">
-            Источник MosMap
-          </a>
-        </div>
       </section>
       {selected !== null ? (
         <BuildingCard

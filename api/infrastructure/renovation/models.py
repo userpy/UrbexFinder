@@ -83,3 +83,16 @@ class SyncState(Base):
     error = Column(Text)
     imported = Column(Integer, nullable=False, default=0)
     skipped = Column(Integer, nullable=False, default=0)
+
+
+class RenovationSyncSettings(Base):
+    __tablename__ = 'renovation_sync_settings'
+    __table_args__ = (
+        CheckConstraint('id = 1', name='renovation_sync_settings_singleton'),
+        CheckConstraint(
+            'interval_minutes BETWEEN 1 AND 10080',
+            name='renovation_sync_interval_minutes',
+        ),
+    )
+    id = Column(Integer, primary_key=True)
+    interval_minutes = Column(Integer, nullable=False, default=1440, server_default='1440')

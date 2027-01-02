@@ -195,7 +195,7 @@ services:
     command:
     - python
     - main.py
-  renovation-worker:
+  renovation-celery-worker:
     build:
       context: .
       dockerfile: api/Dockerfile
@@ -208,7 +208,19 @@ services:
         condition: service_healthy
       migrations:
         condition: service_completed_successfully
-    command: [python, -m, bootstrap.renovation]
+      rabbitmq:
+        condition: service_healthy
+      celery-topology:
+        condition: service_completed_successfully
+    command:
+    - celery
+    - -A
+    - infrastructure.renovation.celery_app:app
+    - worker
+    - --loglevel=INFO
+    - --concurrency=1
+    - --queues=urbexfinder.renovation
+    - --hostname=renovation@%h
     image: ${URBEX_API_IMAGE}
     environment:
       PYTHONPATH: /shared

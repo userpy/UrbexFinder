@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
-from .models import SyncState, Building
+from .models import RenovationSyncSettings, SyncState, Building
 from .sources import RenRadar, JsonFeed, USER_AGENT
 from .mosmap import MosMap
 from .records import Observation
@@ -31,6 +31,9 @@ def configured_sources(config):
 async def synchronize(engine, config, *, force=False, sources=None):
     sources = configured_sources(config) if sources is None else sources
     sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions() as session:
+        settings = await session.get(RenovationSyncSettings, 1)
+        interval = timedelta(minutes=settings.interval_minutes if settings else 1440)
     active_names = {source.name for source in sources}
     async with sessions.begin() as session:
         if active_names:
@@ -58,13 +61,20 @@ async def synchronize(engine, config, *, force=False, sources=None):
                             results['enabled'] = False
                             break
                         state = await session.get(SyncState, source.name)
-                        if state and not force and state.next_attempt_at and state.next_attempt_at > now:
-                            continue
+                        if state and not force:
+                            next_attempt = (
+                                state.last_attempt_at + interval
+                                if state.last_attempt_at
+                                else state.next_attempt_at
+                            )
+                            if next_attempt and next_attempt > now:
+                                state.next_attempt_at = next_attempt
+                                continue
                         if state is None:
                             state = SyncState(source=source.name)
                             session.add(state)
                         state.last_attempt_at = now
-                        state.next_attempt_at = now + timedelta(days=1)
+                        state.next_attempt_at = now + interval
                     try:
                         log.info('Renovation %s: synchronization started', source.name)
                         records, skipped = await source.collect(client)
@@ -117,12 +127,3 @@ async def synchronize(engine, config, *, force=False, sources=None):
             await lock.execute(text('SELECT pg_advisory_unlock(:id)'), {'id': LOCK_ID})
             await lock.commit()
     return results
-
-
-async def run_worker(engine, config):
-    while True:
-        try:
-            await synchronize(engine, config)
-        except Exception as exc:
-            log.warning('Renovation worker unavailable (%s)', type(exc).__name__)
-        await asyncio.sleep(60)

@@ -23,7 +23,6 @@ from infrastructure.storage.s3 import S3Storage
 from presentation.http import router
 from presentation.renovation import router as renovation_router
 from infrastructure.renovation.repository import RenovationRepository
-from infrastructure.renovation.worker import run_worker, configured_sources
 from .config import Settings
 from .dependencies import request_context
 from infrastructure.storage.s3 import sanitize_photo, MAX_PHOTO_BYTES
@@ -36,7 +35,6 @@ def create_app(config=None, storage=None):
     @asynccontextmanager
     async def lifespan(app):
         task = None
-        renovation_task = None
         async def synchronize():
             while True:
                 try:
@@ -48,15 +46,9 @@ def create_app(config=None, storage=None):
             # Initial indexing also has a CLI command; requests can still browse
             # PostgreSQL while ES is unavailable. Text search reports HTTP 503.
             task = asyncio.create_task(synchronize())
-        if config.renovation_sync_enabled and config.environment != "test" and configured_sources(config):
-            renovation_task = asyncio.create_task(run_worker(app.state.async_engine, config))
         try:
             yield
         finally:
-            if renovation_task:
-                renovation_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await renovation_task
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):

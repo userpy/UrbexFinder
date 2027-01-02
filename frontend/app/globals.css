@@ -349,6 +349,7 @@ dialog[open], dialog[open]::backdrop, .detail, .gallery-stage img,
 .map-cluster-toggle[aria-pressed="true"] { border-color: #86bddd; background: #29485b; color: #b9e3ff; }
 .map-cluster-toggle:hover { background: #2b3a47; color: #d3eafa; }
 .map-cluster-toggle:focus-visible { outline: 2px solid #86bddd; outline-offset: 3px; }
+.map-cluster-toggle-floating { position: absolute; z-index: 2; top: 18px; left: 18px; width: 38px; height: 38px; margin: 0; border-color: #3c4b58; background: #18212deb; color: #a7b7c5; }
 
 /* Keep the mobile catalog focused on places, with compact navigation. */
 @media (max-width: 760px) {
@@ -775,7 +776,6 @@ body {
 .renovation-result:hover, .renovation-result[aria-pressed="true"] { background: #1c2834; }
 .renovation-result small { display: block; color: var(--muted); margin-top: 5px; }
 .renovation-map { position: relative; flex: 1; min-width: 0; }
-.renovation-map-caption { position: absolute; top: 16px; right: 16px; left: auto; padding: 8px 12px; background: #18212deb; border: 1px solid var(--border); font-size: 11px; pointer-events: none; }
 .map-source-popup { display: grid; gap: 4px; color: #101419; font-size: 12px; }
 .map-source-popup strong { overflow-wrap: anywhere; }
 .map-source-popup small { color: #536170; }
@@ -819,7 +819,6 @@ body {
   .renovation-sidebar.is-open { display: block; }
   .renovation-heading { padding-top: 16px; }
   .renovation-mobile-toggle { position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 8px; z-index: 6; padding: 10px 12px; border: 1px solid #405365; border-radius: 5px; background: var(--panel); font-size: 12px; min-height: 40px; }
-  .renovation-map-caption { top: 15px; right: 10px; left: auto; max-width: 40%; }
   .renovation-card.renovation-detail { position: fixed; z-index: 30; top: auto; bottom: 0; left: 0; right: 0; width: 100%; height: auto; max-height: 85dvh; padding: 20px; border: 0; border-top: 1px solid #53677b; border-radius: 14px 14px 0 0; box-shadow: 0 -20px 100px #0009; }
   .renovation-detail.detail-idle { display: none; }
   .renovation-card h2 { font-size: 20px; }

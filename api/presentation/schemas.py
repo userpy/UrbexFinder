@@ -10,6 +10,9 @@ class Input(BaseModel):
 class FeatureUpdate(Input):
     enabled: bool = Field(strict=True)
 
+class RenovationSyncSettingsUpdate(Input):
+    interval_minutes: int = Field(ge=1, le=10080, strict=True)
+
 
 class Login(Input):
     email: EmailStr

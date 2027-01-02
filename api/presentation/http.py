@@ -2,13 +2,14 @@ from typing import Annotated, Literal
 from datetime import date
 from starlette.concurrency import run_in_threadpool
 import json
-from fastapi import APIRouter, Depends, Request, Response, UploadFile, Query, Form
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, UploadFile, Query, Form
 from fastapi.responses import StreamingResponse
 from domain.rules import DomainError
 from application.users import public_user
 from application.kml import MAX_KML_BYTES
+from infrastructure.renovation.celery_app import RENOVATION_SYNC_TASK, app as renovation_celery_app
 from .schemas import Register, Login, TelegramMiniAppAuth, PlaceInput, Search, ReviewInput, ReportInput, Decision, UserUpdate, CategoryInput, DescriptionUpdate, AdminPlaceUpdate, ItineraryInput
-from .schemas import RatingInput, FeatureUpdate
+from .schemas import RatingInput, FeatureUpdate, RenovationSyncSettingsUpdate
 
 router = APIRouter(prefix='/api')
 
@@ -26,6 +27,10 @@ def signed(ctx):
     if ctx[2] is None:
         raise DomainError('Войдите в аккаунт', 401)
     return ctx[2]
+
+
+def publish_renovation_sync():
+    renovation_celery_app.send_task(RENOVATION_SYNC_TASK, mandatory=True)
 
 
 async def session_response(auth, user, request, response, action):
@@ -303,6 +308,23 @@ async def admin_features(ctx: Ctx, response: Response):
 @router.put('/admin/features/{key}')
 async def set_feature(key: str, data: FeatureUpdate, ctx: Ctx):
     return await ctx[0].moderation.set_feature(signed(ctx), key, data.enabled)
+
+
+@router.get('/admin/renovation-sync')
+async def admin_renovation_sync(ctx: Ctx, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return await ctx[0].moderation.renovation_sync_settings(signed(ctx))
+
+
+@router.put('/admin/renovation-sync')
+async def set_admin_renovation_sync(
+    data: RenovationSyncSettingsUpdate, background_tasks: BackgroundTasks, ctx: Ctx
+):
+    result = await ctx[0].moderation.set_renovation_sync_interval(
+        signed(ctx), data.interval_minutes
+    )
+    background_tasks.add_task(publish_renovation_sync)
+    return result
 
 
 @router.get('/admin/{kind}')

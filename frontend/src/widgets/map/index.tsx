@@ -542,6 +542,14 @@ export function MapPanel({
         ) : <Layers size={14} aria-hidden="true" />}
         {labelText || "КАРТА ОБЪЕКТОВ"} <span>•</span> {data?.total ?? places.length} в области
       </div>}
+      {!showLabel && onClusterChange && (
+        <button type="button" className="map-cluster-toggle map-cluster-toggle-floating"
+          aria-label="Группировка мест" aria-pressed={clustered}
+          title={clustered ? "Отключить группировку" : "Включить группировку"}
+          onClick={() => onClusterChange(!clustered)}>
+          <Layers size={16} aria-hidden="true" />
+        </button>
+      )}
       {error && (
         <div className="map-error" role="status">
           <Crosshair size={28} />

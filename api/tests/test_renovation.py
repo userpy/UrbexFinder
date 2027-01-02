@@ -52,6 +52,7 @@ def renovation_db():
     engine = create_engine(config.database_url)
     with engine.begin() as conn:
         conn.execute(text('UPDATE web_feature_settings SET enabled=true'))
+        conn.execute(text('UPDATE renovation_sync_settings SET interval_minutes=1440 WHERE id=1'))
         conn.execute(text('TRUNCATE renovation_history, renovation_source_records, renovation_buildings, renovation_sync_state RESTART IDENTITY CASCADE'))
     async_engine = create_request_engine(config.database_url, poolclass=NullPool)
     yield async_engine, async_sessionmaker(async_engine, expire_on_commit=False)
@@ -426,6 +427,7 @@ def test_mosmap_invalid_snapshot_is_rejected(damage):
 @pytest.mark.asyncio
 async def test_mosmap_worker_upserts_statuses_and_preserves_snapshot(renovation_db):
     from infrastructure.renovation.mosmap import parse_mosmap
+    from infrastructure.renovation.models import RenovationSyncSettings, SyncState
     engine, sessions = renovation_db
     config = SimpleNamespace(origin='http://localhost', renovation_geocoder_url='')
     snapshot = mosmap_snapshot('33ff00', 'A22826FF')
@@ -439,6 +441,15 @@ async def test_mosmap_worker_upserts_statuses_and_preserves_snapshot(renovation_
     source = MapSource()
     assert (await synchronize(engine, config, sources=[source]))['mosmap']['imported'] == 2
     assert await synchronize(engine, config, sources=[source]) == {}
+    async with sessions.begin() as session:
+        settings = await session.get(RenovationSyncSettings, 1)
+        if settings is None:
+            session.add(RenovationSyncSettings(id=1, interval_minutes=60))
+        else:
+            settings.interval_minutes = 60
+        state = await session.get(SyncState, 'mosmap')
+        state.last_attempt_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    assert (await synchronize(engine, config, sources=[source]))['mosmap']['imported'] == 2
     assert (await synchronize(engine, config, sources=[source], force=True))['mosmap']['imported'] == 2
     # Colour estimates may move backwards or become unknown; record actual changes.
     snapshot = mosmap_snapshot('E1A408FB', '2400ff')

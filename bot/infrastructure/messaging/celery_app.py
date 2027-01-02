@@ -3,11 +3,14 @@
 from urllib.parse import quote
 
 from celery import Celery
+from celery.schedules import schedule
 from kombu import Exchange, Queue
 
 from infrastructure.core.settings import MessagingSettings, get_messaging_settings
 
 TASK_QUEUE = "urbexfinder.tasks"
+RENOVATION_TASK_QUEUE = "urbexfinder.renovation"
+RENOVATION_SYNC_TASK = "renovation.sync"
 DEAD_LETTER_QUEUE = "bot.commands.dead"
 DEAD_LETTER_EXCHANGE = Exchange("bot.commands.dead.exchange", type="topic", durable=True)
 TASK_EXCHANGE = Exchange("urbexfinder", type="direct", durable=True)
@@ -28,6 +31,13 @@ def task_queues():
             TASK_QUEUE,
             exchange=TASK_EXCHANGE,
             routing_key=TASK_QUEUE,
+            durable=True,
+            queue_arguments={"x-dead-letter-exchange": DEAD_LETTER_EXCHANGE.name},
+        ),
+        Queue(
+            RENOVATION_TASK_QUEUE,
+            exchange=TASK_EXCHANGE,
+            routing_key=RENOVATION_TASK_QUEUE,
             durable=True,
             queue_arguments={"x-dead-letter-exchange": DEAD_LETTER_EXCHANGE.name},
         ),
@@ -60,6 +70,11 @@ def create_celery_app(settings: MessagingSettings) -> Celery:
         # A direct queue alone lets Celery publish via RabbitMQ's default
         # exchange (""). Set both fields so tasks really use our named exchange.
         task_routes={
+            RENOVATION_SYNC_TASK: {
+                "queue": RENOVATION_TASK_QUEUE,
+                "exchange": TASK_EXCHANGE.name,
+                "routing_key": RENOVATION_TASK_QUEUE,
+            },
             "*": {
                 "queue": TASK_QUEUE,
                 "exchange": TASK_EXCHANGE.name,
@@ -100,6 +115,14 @@ def create_celery_app(settings: MessagingSettings) -> Celery:
                 "schedule": settings.celery_photo_outbox_interval_seconds,
                 "options": {
                     "expires": settings.celery_photo_outbox_interval_seconds,
+                    "mandatory": True,
+                },
+            },
+            "check-renovation-sync": {
+                "task": RENOVATION_SYNC_TASK,
+                "schedule": schedule(60),
+                "options": {
+                    "expires": 60,
                     "mandatory": True,
                 },
             },

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -25,8 +26,58 @@ def test_feature_switch_requires_admin_and_csrf(app, admin):
         assert visitor.get('/api/features').status_code == 200
         assert visitor.get('/api/admin/features').status_code == 401
         assert visitor.put('/api/admin/features/renovation', json={'enabled': False}).status_code == 401
+        assert visitor.get('/api/admin/renovation-sync').status_code == 401
+        assert visitor.put('/api/admin/renovation-sync', json={'interval_minutes': 12}).status_code == 401
     assert admin.put('/api/admin/features/renovation', json={'enabled': False}, headers={'X-CSRF-Token': ''}).status_code == 403
     assert admin.get('/api/features').json() == {'renovation': True}
+
+
+def test_admin_renovation_sync_interval_and_last_run(app, admin):
+    with app.state.engine.begin() as connection:
+        connection.execute(
+            text("""
+                INSERT INTO renovation_sync_state (source, last_attempt_at)
+                VALUES ('mosmap', '2027-01-02T03:04:00Z')
+                ON CONFLICT (source) DO UPDATE SET last_attempt_at=EXCLUDED.last_attempt_at
+            """)
+        )
+
+    current = admin.get('/api/admin/renovation-sync')
+    assert current.status_code == 200
+    assert current.json()['interval_minutes'] == 1440
+    last_started_at = datetime.fromisoformat(
+        current.json()['last_started_at'].replace('Z', '+00:00')
+    )
+    assert last_started_at == datetime(2027, 1, 2, 3, 4, tzinfo=timezone.utc)
+
+    updated = admin.put('/api/admin/renovation-sync', json={'interval_minutes': 720})
+    assert updated.status_code == 200
+    assert updated.json()['interval_minutes'] == 720
+    assert datetime.fromisoformat(
+        updated.json()['last_started_at'].replace('Z', '+00:00')
+    ) == last_started_at
+    with app.state.engine.connect() as connection:
+        assert connection.scalar(
+            text('SELECT interval_minutes FROM renovation_sync_settings WHERE id=1')
+        ) == 720
+        assert connection.scalar(
+            text("SELECT count(*) FROM web_audit WHERE action='renovation.schedule.update'")
+        ) == 1
+
+
+def test_renovation_sync_interval_rejects_non_admin_and_invalid_values(admin, moderator):
+    assert moderator.get('/api/admin/renovation-sync').status_code == 403
+    assert moderator.put(
+        '/api/admin/renovation-sync', json={'interval_minutes': 12}
+    ).status_code == 403
+    for data in (
+        {},
+        {'interval_minutes': 0},
+        {'interval_minutes': 10081},
+        {'interval_minutes': '12'},
+        {'interval_minutes': 12, 'extra': True},
+    ):
+        assert admin.put('/api/admin/renovation-sync', json=data).status_code == 422
 
 
 def test_feature_switch_rejects_moderator(moderator):

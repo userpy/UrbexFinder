@@ -48,7 +48,7 @@ async function setup(page: Page, empty = false, sourceError = false) {
   await page.route("https://telegram.org/js/telegram-web-app.js", (route) =>
     route.fulfill({ body: "" }),
   );
-  await page.route("**/e2e-map-style.json", (route) => {
+  await page.route("**/e2e-map-style.json*", (route) => {
     mapStyles.push(route.request().url());
     return route.fulfill({ json: { version: 8, sources: {}, layers: [] } });
   });
@@ -163,7 +163,8 @@ test("renovation map, source dates and history", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Сбросить фильтры" }),
   ).toHaveCount(0);
-  await expect(page.locator(".map-label")).toContainText("КАРТА ВЫСЕЛЕНОК");
+  await expect(page.locator(".map-label")).toHaveCount(0);
+  await expect(page.locator(".renovation-map-caption")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Группировка мест" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -184,9 +185,7 @@ test("mobile map and empty data are explicit", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   const { errors } = await setup(page, true);
   await page.goto("/renovation");
-  await expect(page.locator(".renovation-map-caption")).toContainText(
-    "Домов: 0",
-  );
+  await expect(page.locator(".renovation-map-caption")).toHaveCount(0);
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await expect(page.locator(".renovation-summary")).toHaveCount(0);
   await expect(page.getByText(/Внешняя карта содержит/)).toHaveCount(0);
@@ -319,13 +318,11 @@ test("saved MosMap houses use catalogue filters and persistent history", async (
     }),
   );
   await page.goto("/renovation");
-  const caption = page.locator(".renovation-map-caption");
-  await expect(caption).toContainText("Домов: 1");
+  await expect(page.locator(".renovation-map-caption")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Источник MosMap" })).toBeVisible();
   const completed = page.getByRole("checkbox", { name: "Полностью расселён" });
   await completed.uncheck();
-  await expect(caption).toContainText("Домов: 0");
   await completed.check();
-  await expect(caption).toContainText("Домов: 1");
   const canvas = page.locator(".maplibregl-canvas");
   await expect(canvas).toBeVisible();
   await expect(async () => {

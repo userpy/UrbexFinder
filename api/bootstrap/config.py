@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     searxng_url: str = ''
     semantic_url: str = ''
     vk_access_token: str = ''
+    rabbitmq_user: str = Field(default='', validation_alias='RABBITMQ_USER')
+    rabbitmq_password: str = Field(default='', validation_alias='RABBITMQ_PASSWORD')
+    rabbitmq_host: str = Field(default='rabbitmq', validation_alias='RABBITMQ_HOST')
+    rabbitmq_port: int = Field(default=5672, ge=1, le=65535, validation_alias='RABBITMQ_PORT')
+    rabbitmq_vhost: str = Field(default='/', validation_alias='RABBITMQ_VHOST')
+    rabbitmq_max_retry_attempts: int = Field(default=3, ge=0, validation_alias='RABBITMQ_MAX_RETRY_ATTEMPTS')
+    rabbitmq_retry_delay_ms: int = Field(default=5000, gt=0, validation_alias='RABBITMQ_RETRY_DELAY_MS')
+    rabbitmq_connection_max_attempts: int = Field(default=10, ge=1, validation_alias='RABBITMQ_CONNECTION_MAX_ATTEMPTS')
     renovation_sync_enabled: bool = True
     renovation_mosmap_enabled: bool = True
     renovation_renradar_enabled: bool = False

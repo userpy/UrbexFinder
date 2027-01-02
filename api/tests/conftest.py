@@ -21,6 +21,8 @@ def app(monkeypatch):
     app = create_app(config)
     with app.state.engine.begin() as c:
         c.execute(text('UPDATE web_feature_settings SET enabled=true'))
+        c.execute(text('UPDATE renovation_sync_settings SET interval_minutes=1440 WHERE id=1'))
+        c.execute(text('TRUNCATE renovation_sync_state'))
         c.execute(text('TRUNCATE photo_event_outbox,web_telegram_logins,web_users,web_sessions,places,web_photos,web_reviews,web_reports,web_favorites,web_audit,web_login_attempts,web_search_outbox,web_osint_reports RESTART IDENTITY CASCADE'))
         c.execute(text('TRUNCATE web_categories RESTART IDENTITY CASCADE'))
         c.execute(text("INSERT INTO web_categories(name) VALUES ('Промышленность'), ('Архитектура'), ('Инфраструктура'), ('Другое')"))

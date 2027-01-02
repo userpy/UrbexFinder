@@ -16,7 +16,8 @@ import infrastructure.messaging.tasks as tasks
 from infrastructure.core.settings import MessagingSettings
 from infrastructure.messaging.celery_app import (
     BOOTSTRAP_TASK, CATALOG_SYNC_TASK, DEAD_LETTER_EXCHANGE,
-    PHOTO_DELETE_TASK, PHOTO_OUTBOX_TASK, TASK_QUEUE, TASK_NAMES, TEST_TASK, create_celery_app,
+    PHOTO_DELETE_TASK, PHOTO_OUTBOX_TASK, RENOVATION_SYNC_TASK, RENOVATION_TASK_QUEUE,
+    TASK_QUEUE, TASK_NAMES, TEST_TASK, create_celery_app,
 )
 from infrastructure.messaging.task import ReliableTask
 
@@ -39,7 +40,7 @@ def test_routes_schedules_and_delivery_guarantees(celery_app):
     assert broker['userid'] == 'test/@'
     assert broker['password'] == 'secret:/@%'
     assert broker['virtual_host'] == 'urbex/test'
-    assert len(config.task_queues) == 1
+    assert len(config.task_queues) == 2
     assert config.worker_concurrency == 2
     for task_name in TASK_NAMES:
         route = celery_app.amqp.router.route({}, task_name)
@@ -57,6 +58,12 @@ def test_routes_schedules_and_delivery_guarantees(celery_app):
     assert config.task_create_missing_queues is False
     assert config.beat_schedule['publish-photo-outbox']['schedule'] == 5
     assert config.beat_schedule['refresh-catalog']['schedule'] == 5000
+    renovation_route = celery_app.amqp.router.route({}, RENOVATION_SYNC_TASK)
+    assert renovation_route['queue'].name == RENOVATION_TASK_QUEUE
+    assert renovation_route['queue'].exchange.name == 'urbexfinder'
+    assert renovation_route['queue'].routing_key == RENOVATION_TASK_QUEUE
+    assert config.beat_schedule['check-renovation-sync']['task'] == RENOVATION_SYNC_TASK
+    assert config.beat_schedule['check-renovation-sync']['schedule'].run_every.total_seconds() == 60
 
 
 def test_retry_limit_is_initial_attempt_plus_three(celery_app, monkeypatch):

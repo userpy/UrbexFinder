@@ -3,6 +3,8 @@ import { test, expect, type Page } from "@playwright/test";
 async function setup(page: Page, role = "admin", initialEnabled = true) {
   let enabled = initialEnabled;
   const updates: boolean[] = [];
+  const intervalUpdates: number[] = [];
+  let intervalMinutes = 1440;
   const renovationRequests: string[] = [];
   await page.route("https://telegram.org/js/telegram-web-app.js", (route) =>
     route.fulfill({ body: "" }),
@@ -16,6 +18,18 @@ async function setup(page: Page, role = "admin", initialEnabled = true) {
           csrf: "test-csrf",
         },
       });
+    if (path === "/api/admin/renovation-sync") {
+      if (route.request().method() === "PUT") {
+        intervalMinutes = route.request().postDataJSON().interval_minutes;
+        intervalUpdates.push(intervalMinutes);
+      }
+      return route.fulfill({
+        json: {
+          interval_minutes: intervalMinutes,
+          last_started_at: "2026-02-03T14:05:00Z",
+        },
+      });
+    }
     if (path === "/api/admin/features/renovation") {
       enabled = route.request().postDataJSON().enabled;
       updates.push(enabled);
@@ -26,7 +40,7 @@ async function setup(page: Page, role = "admin", initialEnabled = true) {
     if (path.startsWith("/api/renovation/")) renovationRequests.push(path);
     return route.fulfill({ json: { items: [], total: 0 } });
   });
-  return { updates, renovationRequests };
+  return { updates, intervalUpdates, renovationRequests };
 }
 
 test("administrator can disable and re-enable renovation across page reloads", async ({
@@ -56,6 +70,27 @@ test("administrator can disable and re-enable renovation across page reloads", a
     page.getByRole("link", { name: "Выселенки", exact: true }),
   ).toBeVisible();
   expect(updates).toEqual([false, true]);
+});
+
+test("administrator can configure worker interval and see the last run", async ({
+  page,
+}) => {
+  const { intervalUpdates } = await setup(page);
+  await page.goto("/admin");
+  await page
+    .getByRole("button", { name: "Дополнительный функционал", exact: true })
+    .click();
+  await expect(page.getByText("Последний запуск:")).toContainText("3 февр. 2026");
+  const interval = page.getByLabel("Периодичность, минут");
+  await expect(interval).toHaveValue("1440");
+  await expect(interval).toHaveAttribute("min", "1");
+  await interval.fill("1");
+  await page.getByRole("button", { name: "Сохранить период" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Период обновления сохранён",
+  );
+  expect(intervalUpdates).toEqual([1]);
+  await expect(interval).toHaveValue("1");
 });
 
 test("disabled renovation cannot be opened directly", async ({ page }) => {
