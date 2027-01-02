@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { SessionProvider } from "@/entities/session";
+import { FeaturesProvider } from "@/entities/features";
 import { Header } from "@/widgets/shell";
 import "./globals.css";
 
@@ -31,10 +32,12 @@ export default function RootLayout({
         />
         <div className="app-shell">
           <SessionProvider>
-            <div className="app-content">
-              <Header />
-              {children}
-            </div>
+            <FeaturesProvider>
+              <div className="app-content">
+                <Header />
+                {children}
+              </div>
+            </FeaturesProvider>
           </SessionProvider>
         </div>
       </body>

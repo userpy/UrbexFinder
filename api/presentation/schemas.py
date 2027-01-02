@@ -7,6 +7,10 @@ class Input(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
 
 
+class FeatureUpdate(Input):
+    enabled: bool = Field(strict=True)
+
+
 class Login(Input):
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)

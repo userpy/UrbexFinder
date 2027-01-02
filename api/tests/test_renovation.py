@@ -51,6 +51,7 @@ def renovation_db():
     assert config.environment == 'test' and config.database_url.endswith('/urbex_test')
     engine = create_engine(config.database_url)
     with engine.begin() as conn:
+        conn.execute(text('UPDATE web_feature_settings SET enabled=true'))
         conn.execute(text('TRUNCATE renovation_history, renovation_source_records, renovation_buildings, renovation_sync_state RESTART IDENTITY CASCADE'))
     async_engine = create_request_engine(config.database_url, poolclass=NullPool)
     yield async_engine, async_sessionmaker(async_engine, expire_on_commit=False)
@@ -188,6 +189,71 @@ def test_endpoints_exclude_demolished_filter_space_and_validate(renovation_clien
     assert result['total'] == 1 and result['items'] == []
 
 
+def test_events_exclude_initial_imports_and_keep_demolition(renovation_client, renovation_db):
+    client, sessions = renovation_client, renovation_db[1]
+    start = observation(status='planned', demolished=False,
+                        source_verified_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    asyncio.run(ingest(sessions, start))
+    assert client.get('/api/renovation/events').json() == {
+        'items': [], 'total': 0, 'limit': 20, 'offset': 0,
+    }
+    progress = start.model_copy(update={'status': RenovationStatus.in_progress,
+                                      'source_verified_at': start.source_verified_at + timedelta(days=1)})
+    asyncio.run(ingest(sessions, progress))
+    completed = start.model_copy(update={'status': RenovationStatus.completed,
+                                       'source_verified_at': start.source_verified_at + timedelta(days=2)})
+    asyncio.run(ingest(sessions, completed))
+    demolished = completed.model_copy(update={'demolished': True,
+                                             'source_verified_at': start.source_verified_at + timedelta(days=3)})
+    asyncio.run(ingest(sessions, demolished))
+    asyncio.run(ingest(sessions, demolished))
+    assert client.get('/api/renovation/buildings').json()['total'] == 0
+    result = client.get('/api/renovation/events?limit=2').json()
+    assert result['total'] == 3 and result['limit'] == 2 and result['offset'] == 0
+    assert [(e['previous_status'], e['status']) for e in result['items']] == [
+        ('completed', 'completed'), ('in_progress', 'completed'),
+    ]
+    event = result['items'][0]
+    assert event['building_id'] == 1 and event['address'] == start.address
+    assert event['demolished'] and not event['previous_demolished']
+    assert event['source_url'] == str(start.source_url) and event['detected_at']
+    last = client.get('/api/renovation/events?limit=2&offset=2').json()
+    assert last['total'] == 3 and len(last['items']) == 1
+    assert last['items'][0]['previous_status'] == 'planned'
+    corrected = demolished.model_copy(update={'demolished': False, 'correction': True,
+                                              'source_verified_at': start.source_verified_at + timedelta(days=4)})
+    asyncio.run(ingest(sessions, corrected))
+    latest = client.get('/api/renovation/events').json()['items'][0]
+    assert latest['previous_demolished'] and not latest['demolished']
+    for params in ({'limit': 0}, {'limit': 1001}, {'offset': -1}):
+        assert client.get('/api/renovation/events', params=params).status_code == 422
+
+
+def test_events_exclude_evidence_changes_and_order_same_snapshot(renovation_client, renovation_db):
+    client, sessions = renovation_client, renovation_db[1]
+    start = observation(status='planned', demolished=False, status_is_inferred=True,
+                        source_verified_at=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    asyncio.run(ingest(sessions, start))
+    confirmed = start.model_copy(update={'status_is_inferred': False,
+                                        'source_verified_at': start.source_verified_at + timedelta(days=1)})
+    asyncio.run(ingest(sessions, confirmed))
+    assert client.get('/api/renovation/buildings/1/history').json()['total'] == 2
+    assert client.get('/api/renovation/events').json()['total'] == 0
+
+    async def change_in_same_snapshot():
+        async with sessions.begin() as session:
+            checked_at = datetime(2026, 12, 5, tzinfo=timezone.utc)
+            for days, status in ((2, RenovationStatus.in_progress), (3, RenovationStatus.completed)):
+                await apply_observations(session, [confirmed.model_copy(update={
+                    'status': status, 'source_verified_at': start.source_verified_at + timedelta(days=days),
+                })], checked_at=checked_at)
+
+    asyncio.run(change_in_same_snapshot())
+    result = client.get('/api/renovation/events').json()
+    assert [e['status'] for e in result['items']] == ['completed', 'in_progress']
+    assert result['items'][0]['detected_at'] == result['items'][1]['detected_at']
+
+
 class Source:
     name = 'test_source'
     def __init__(self, fail=False):
@@ -199,6 +265,44 @@ class Source:
         if self.fail:
             raise httpx.ConnectError('test failure with secret URL')
         return [observation()], 0
+
+
+@pytest.mark.asyncio
+async def test_feature_switch_pauses_worker_and_preserves_saved_data(renovation_db):
+    engine, sessions = renovation_db
+    config = SimpleNamespace(origin='http://localhost', renovation_geocoder_url='')
+    source = Source()
+    await synchronize(engine, config, sources=[source])
+    async with sessions.begin() as session:
+        await session.execute(text("UPDATE web_feature_settings SET enabled=false WHERE key='renovation'"))
+    assert await synchronize(engine, config, sources=[source], force=True) == {'enabled': False}
+    assert source.calls == 1
+    assert not await RenovationRepository(sessions).enabled()
+    async with sessions.begin() as session:
+        assert len((await session.scalars(select(Building))).all()) == 1
+        assert len((await session.scalars(select(History))).all()) == 1
+        await session.execute(text("UPDATE web_feature_settings SET enabled=true WHERE key='renovation'"))
+    assert (await synchronize(engine, config, sources=[source], force=True))['test_source']['imported'] == 1
+    assert source.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_feature_disabled_during_download_skips_import_and_releases_lock(renovation_db):
+    engine, sessions = renovation_db
+    config = SimpleNamespace(origin='http://localhost', renovation_geocoder_url='')
+
+    class DisablingSource(Source):
+        async def collect(self, client):
+            async with sessions.begin() as session:
+                await session.execute(text("UPDATE web_feature_settings SET enabled=false WHERE key='renovation'"))
+            return await super().collect(client)
+
+    assert await synchronize(engine, config, sources=[DisablingSource()]) == {'enabled': False}
+    async with sessions.begin() as session:
+        assert (await session.scalars(select(Building))).all() == []
+        assert (await session.get(SyncState, 'test_source')).next_attempt_at is None
+        await session.execute(text("UPDATE web_feature_settings SET enabled=true WHERE key='renovation'"))
+    assert (await synchronize(engine, config, sources=[Source()]))['test_source']['imported'] == 1
 
 
 @pytest.mark.asyncio
@@ -280,3 +384,117 @@ async def test_geocoding_accepts_one_moscow_building_and_rejects_suburbs():
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[candidate]))) as client:
         with pytest.raises(ValueError, match='unambiguous'):
             await geocode(record, client, 'https://geocoder.example')
+
+
+def mosmap_snapshot(*colors):
+    # Deliberately identical short addresses: MosMap IDs must keep houses apart.
+    return {'all-points': len(colors), 'points': [
+        {'id': index + 1, 'name': 'Тестовая улица,1', 'icon': 'shield-home',
+         'color': color, 'crd': [55.75 + index * .001, 37.62]}
+        for index, color in enumerate(colors)
+    ]}
+
+
+def test_mosmap_parser_estimates_and_excludes_new_buildings():
+    from infrastructure.renovation.mosmap import parse_mosmap
+    data = mosmap_snapshot('33ff00', '007700', 'E1A408FB', 'A22826FF', '2400ff', '33ff00')
+    data['points'][-1]['icon'] = 'shield-key'
+    records, skipped = parse_mosmap(data)
+    assert skipped == 1
+    assert [r.status for r in records] == ['completed', 'completed', 'in_progress', 'planned', 'unknown']
+    assert all(r.status_is_inferred and not r.demolished and r.completed_at is None for r in records)
+
+
+@pytest.mark.parametrize('damage', ['empty', 'count', 'duplicate', 'coordinates', 'color'])
+def test_mosmap_invalid_snapshot_is_rejected(damage):
+    from infrastructure.renovation.mosmap import parse_mosmap
+    data = mosmap_snapshot('33ff00', 'A22826FF')
+    if damage == 'empty':
+        data = {'all-points': 0, 'points': []}
+    elif damage == 'count':
+        data['all-points'] = 3
+    elif damage == 'duplicate':
+        data['points'][1]['id'] = 1
+    elif damage == 'coordinates':
+        data['points'][0]['crd'] = [0, 0]
+    else:
+        data['points'][0]['color'] = 'invalid'
+    with pytest.raises(ValueError):
+        parse_mosmap(data)
+
+
+@pytest.mark.asyncio
+async def test_mosmap_worker_upserts_statuses_and_preserves_snapshot(renovation_db):
+    from infrastructure.renovation.mosmap import parse_mosmap
+    engine, sessions = renovation_db
+    config = SimpleNamespace(origin='http://localhost', renovation_geocoder_url='')
+    snapshot = mosmap_snapshot('33ff00', 'A22826FF')
+    checked_at = datetime.now(timezone.utc) - timedelta(days=2)
+
+    class MapSource:
+        name = 'mosmap'
+        async def collect(self, client):
+            return parse_mosmap(snapshot, checked_at=checked_at)
+
+    source = MapSource()
+    assert (await synchronize(engine, config, sources=[source]))['mosmap']['imported'] == 2
+    assert await synchronize(engine, config, sources=[source]) == {}
+    assert (await synchronize(engine, config, sources=[source], force=True))['mosmap']['imported'] == 2
+    # Colour estimates may move backwards or become unknown; record actual changes.
+    snapshot = mosmap_snapshot('E1A408FB', '2400ff')
+    snapshot['points'][0]['name'] = 'Уточнённая тестовая улица,1'
+    checked_at += timedelta(days=1)
+    await synchronize(engine, config, sources=[source], force=True)
+    repo = RenovationRepository(sessions)
+    result = await repo.buildings({}, 100, 0)
+    assert result['total'] == 2
+    assert [b['status'] for b in result['items']] == ['in_progress', 'unknown']
+    assert result['items'][0]['address'] == 'Уточнённая тестовая улица, дом 1'
+    assert all(b['status_is_inferred'] for b in result['items'])
+    assert (await repo.history(1, 100, 0))['total'] == 2
+    assert (await repo.statistics({}))['statuses']['unknown'] == 1
+    # Broken/empty fetches cannot delete or partially replace stored houses.
+    snapshot = {'all-points': 0, 'points': []}
+    assert 'error' in (await synchronize(engine, config, sources=[source], force=True))['mosmap']
+    assert (await repo.buildings({}, 100, 0))['items'] == result['items']
+
+
+@pytest.mark.asyncio
+async def test_confirmed_facts_replace_estimates_and_cannot_be_overwritten(renovation_db):
+    _, sessions = renovation_db
+    confirmed = observation(source_verified_at=datetime.now(timezone.utc) - timedelta(days=2))
+    estimate = confirmed.model_copy(update={
+        'status_is_inferred': True, 'status': RenovationStatus.completed,
+        'demolished': False, 'district': 'Не указан', 'area': 'Не указан',
+        'source_verified_at': confirmed.source_verified_at + timedelta(days=1),
+    })
+    await ingest(sessions, estimate)
+    await ingest(sessions, confirmed)
+    await ingest(sessions, estimate)
+    async with sessions() as session:
+        building = await session.scalar(select(Building))
+        assert building.demolished and not building.status_is_inferred
+        assert building.district == confirmed.district
+        assert len((await session.scalars(select(History))).all()) == 2
+
+
+def test_mosmap_and_renradar_can_be_enabled_together():
+    from infrastructure.renovation.worker import configured_sources
+    config = Settings(renovation_mosmap_enabled=True, renovation_renradar_enabled=True, renovation_feed_url='')
+    assert [source.name for source in configured_sources(config)] == ['mosmap', 'renradar']
+
+
+@pytest.mark.asyncio
+async def test_one_failed_source_does_not_block_the_other(renovation_db):
+    engine, sessions = renovation_db
+    config = SimpleNamespace(origin='http://localhost', renovation_geocoder_url='')
+    failed, successful = Source(fail=True), Source()
+    failed.name = 'failed_source'
+    successful.name = 'successful_source'
+    result = await synchronize(engine, config, sources=[failed, successful])
+    assert 'error' in result['failed_source']
+    assert result['successful_source']['imported'] == 1
+    async with sessions() as session:
+        assert (await session.get(SyncState, 'failed_source')).last_success_at is None
+        assert (await session.get(SyncState, 'successful_source')).last_success_at is not None
+        assert len((await session.scalars(select(Building))).all()) == 1

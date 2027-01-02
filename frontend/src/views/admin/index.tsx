@@ -7,6 +7,7 @@ import { DeleteCategoryDialog } from "./delete-category-dialog";
 import { DeleteUserDialog } from "./delete-user-dialog";
 import { DeleteActivityDialog } from "./delete-activity-dialog";
 import { ActivityDatePicker } from "./activity-date-picker";
+import { AdditionalFeatures } from "./additional-features";
 import { Ban, Trash2, Unlock } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -51,6 +52,7 @@ const labels: Record<string, string> = {
   reviews: "Отзывы",
   reports: "Жалобы",
   categories: "Категории",
+  features: "Дополнительный функционал",
 };
 function localDateValue(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -113,7 +115,7 @@ export function AdminView() {
   const kind = tab === "queue" ? "places" : tab;
   useEffect(() => {
     if (!user || user.role === "user") return;
-    if (tab === "import") return;
+    if (tab === "import" || tab === "features") return;
     if (tab === "overview") {
       Promise.all(
         ["places", "photos", "reports", "reviews"].map(
@@ -234,7 +236,7 @@ export function AdminView() {
           .filter(
             ([k]) =>
               user.role === "admin" ||
-              !["users", "categories", "activity"].includes(k),
+              !["users", "categories", "activity", "features"].includes(k),
           )
           .map(([k, l]) => (
             <button
@@ -262,7 +264,7 @@ export function AdminView() {
             {error}
           </p>
         )}
-        {tab === "import" ? <CatalogImport onBusyChange={setImportBusy} /> : tab === "overview" ? (
+        {tab === "features" ? (user.role === "admin" && <AdditionalFeatures />) : tab === "import" ? <CatalogImport onBusyChange={setImportBusy} /> : tab === "overview" ? (
           <>
             <p className="muted">Заявки, ожидающие решения</p>
             <div className="stat-grid">

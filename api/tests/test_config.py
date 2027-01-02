@@ -34,3 +34,24 @@ def test_production_still_requires_https():
     config = Settings(origin='http://app.example/', environment='production', secure_cookie=True)
     with pytest.raises(ValueError, match='HTTPS'):
         config.validate_runtime()
+
+
+def test_additional_origins_are_explicit_and_normalized(monkeypatch):
+    monkeypatch.setenv('URBEX_ADDITIONAL_ORIGINS', '["http://LOCALHOST:3100/", "https://APP.example:443/", "http://localhost:3100"]')
+    config = Settings(origin='https://tunnel.example')
+    assert config.additional_origins == ['http://localhost:3100', 'https://app.example']
+    assert config.allowed_origins == {'https://tunnel.example', 'http://localhost:3100', 'https://app.example'}
+    assert Settings(origin='https://tunnel.example', additional_origins=[]).allowed_origins == {'https://tunnel.example'}
+
+
+@pytest.mark.parametrize('value', ['*', 'https://*.example.com', 'null', 'https://app.example/path', 'https://user:password@app.example', ''])
+def test_additional_origins_reject_invalid_values(value):
+    with pytest.raises(ValidationError):
+        Settings(additional_origins=[value])
+
+
+def test_production_rejects_http_additional_origin():
+    config = Settings(origin='https://app.example', additional_origins=['http://localhost:3100'],
+                      environment='production', secure_cookie=True)
+    with pytest.raises(ValueError, match='HTTPS'):
+        config.validate_runtime()

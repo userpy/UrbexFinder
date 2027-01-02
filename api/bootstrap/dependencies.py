@@ -20,7 +20,7 @@ async def request_context(request):
         auth = Auth(repo, request.app.state.config)
         actor, csrf, user = await auth.resolve(request.cookies.get('urbex_session'))
         if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
-            if request.headers.get('origin') != request.app.state.config.origin:
+            if request.headers.get('origin') not in request.app.state.config.allowed_origins:
                 raise DomainError('Недопустимый источник запроса', 403)
             if actor and not secrets.compare_digest(request.headers.get('x-csrf-token', ''), csrf):
                 raise DomainError('Недействительный CSRF-токен', 403)

@@ -4,11 +4,25 @@ from domain.rules import DomainError, can_read, moderation_decision
 from asyncio import to_thread
 from .kml import parse_kml
 from .catalog_import import parse_catalog
+from domain.features import DEFAULT_FEATURES
 
 
 class ModerationService:
     def __init__(self, repo: Repository, storage: PhotoStorage | None = None, places=None):
         self.repo, self.storage, self.places = repo, storage, places
+
+    async def features(self, actor):
+        actor.require('admin')
+        return await self.repo.features()
+
+    async def set_feature(self, actor, key, enabled):
+        actor.require('admin')
+        if key not in DEFAULT_FEATURES:
+            raise DomainError('Функция не найдена', 404)
+        await self.repo.set_feature(key, enabled)
+        await self.repo.audit(actor.id, 'feature.update', f'features:{key}',
+                              'Включено' if enabled else 'Выключено')
+        return await self.repo.features()
 
     async def import_kml(self, actor, category_id, data):
         actor.require('moderator', 'admin')

@@ -136,6 +136,7 @@ services:
     image: ${URBEX_API_IMAGE}
     environment:
       PYTHONPATH: /shared
+      URBEX_RENOVATION_SYNC_ENABLED: 'false'
     volumes:
     - ./api:/app:ro
     - ./shared:/shared:ro
@@ -194,6 +195,26 @@ services:
     command:
     - python
     - main.py
+  renovation-worker:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    init: true
+    env_file:
+    - ./.env
+    depends_on:
+      db:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+    command: [python, -m, bootstrap.renovation]
+    image: ${URBEX_API_IMAGE}
+    environment:
+      PYTHONPATH: /shared
+    volumes:
+    - ./api:/app:ro
+    - ./shared:/shared:ro
   worker:
     build:
       context: .

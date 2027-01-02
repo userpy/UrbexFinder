@@ -1,4 +1,4 @@
-from pydantic import AnyHttpUrl, field_validator
+from pydantic import AnyHttpUrl, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='URBEX_', extra='ignore')
     database_url: str = 'postgresql+psycopg2://urbex:local-only@localhost:5432/urbex'
     origin: str = 'http://localhost:3100'
+    additional_origins: list[str] = Field(default_factory=list)
     secure_cookie: bool = False
     session_hours: int = 168
     s3_endpoint: str = 'http://localhost:59000'
@@ -23,6 +24,7 @@ class Settings(BaseSettings):
     semantic_url: str = ''
     vk_access_token: str = ''
     renovation_sync_enabled: bool = True
+    renovation_mosmap_enabled: bool = True
     renovation_renradar_enabled: bool = False
     renovation_feed_url: str = ''
     renovation_geocoder_url: str = ''
@@ -33,6 +35,7 @@ class Settings(BaseSettings):
     def normalize_origin(cls, value: str) -> str:
         url = AnyHttpUrl(value.strip())
         if (url.username is not None or url.password is not None
+                or '*' in (url.host or '')
                 or url.path not in (None, '', '/')
                 or url.query is not None or url.fragment is not None):
             raise ValueError('URBEX_ORIGIN must contain only scheme, host and optional port')
@@ -40,6 +43,16 @@ class Settings(BaseSettings):
         # while keeping the request's Origin comparison strict.
         return str(url).rstrip('/')
 
+    @field_validator('additional_origins')
+    @classmethod
+    def normalize_additional_origins(cls, values: list[str]) -> list[str]:
+        return list(dict.fromkeys(cls.normalize_origin(value) for value in values))
+
+    @property
+    def allowed_origins(self) -> frozenset[str]:
+        return frozenset((self.origin, *self.additional_origins))
+
     def validate_runtime(self):
-        if self.environment == 'production' and (not self.secure_cookie or not self.origin.startswith('https://')):
+        if self.environment == 'production' and (not self.secure_cookie or any(
+                not origin.startswith('https://') for origin in self.allowed_origins)):
             raise ValueError('Production requires HTTPS origin and Secure cookies')

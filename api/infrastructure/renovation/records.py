@@ -4,7 +4,7 @@ from domain.renovation import RenovationStatus, normalize_address
 
 
 class Observation(BaseModel):
-    """An explicit source assertion, never a status inferred from a year or geocoder."""
+    """A source observation; colour estimates must be explicitly labelled."""
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     source: str = Field(min_length=1, max_length=80)
     source_id: str = Field(min_length=1, max_length=150)
@@ -14,6 +14,7 @@ class Observation(BaseModel):
     district: str = Field(min_length=1, max_length=100)
     area: str = Field(min_length=1, max_length=150)
     status: RenovationStatus
+    status_is_inferred: bool = False
     planned_period: str | None = Field(default=None, max_length=150)
     completed_at: date | None = None
     demolished: bool
@@ -26,6 +27,8 @@ class Observation(BaseModel):
 
     @model_validator(mode='after')
     def consistent(self):
+        if self.status_is_inferred and (self.demolished or self.completed_at):
+            raise ValueError('Inferred statuses cannot confirm demolition or completion dates')
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError('Both coordinates must be supplied together')
         if self.latitude is not None and self.coordinates_source_url is None:

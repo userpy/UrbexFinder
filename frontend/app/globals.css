@@ -722,6 +722,18 @@ body {
 .place-nonexistent [role=status]:empty{display:none}
 
 /* Renovation reuses the map, palette and Telegram viewport supplied by the shell. */
+.additional-features { max-width: 720px; }
+.feature-setting { margin-top: 24px; }
+.feature-setting-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.feature-setting-heading h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+.feature-setting p { font-size: 13px; line-height: 1.7; color: var(--muted); margin: 18px 0; }
+.feature-setting-status { font-size: 12px; color: var(--accent); }
+.feature-switch { display: flex; align-items: center; flex-shrink: 0; width: 48px; height: 28px; padding: 3px; border: 1px solid #53677b; border-radius: 20px; background: #283542; }
+.feature-switch span { display: block; width: 20px; height: 20px; border-radius: 50%; background: #c6d5e0; transition: transform 150ms ease; }
+.feature-switch[aria-checked="true"] { background: #355d70; border-color: var(--accent); }
+.feature-switch[aria-checked="true"] span { transform: translateX(20px); background: #bce7ff; }
+.feature-switch:disabled { opacity: .5; cursor: wait; }
+.feature-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .renovation-page { display: flex; height: calc(var(--app-viewport-height, 100dvh) - 48px - var(--app-safe-area-top, 0px) - var(--app-safe-area-bottom, 0px)); min-height: 420px; }
 .renovation-sidebar { width: 350px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; }
 .renovation-heading { padding: 26px 22px 14px; }
@@ -741,6 +753,23 @@ body {
 .renovation-legend-colors { display: inline-flex; gap: 3px; flex-shrink: 0; }
 .renovation-legend-colors span { display: block; width: 9px; height: 9px; border-radius: 50%; }
 .renovation-notice { margin: 12px 0 0; }
+.renovation-events { margin: 0 22px 22px; padding-top: 14px; border-top: 1px solid var(--border); }
+.renovation-events-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.renovation-events-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 500; }
+.renovation-events-heading svg { color: var(--accent); }
+.renovation-events-refresh { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 4px; }
+.renovation-events-refresh:hover { background: #1c2834; }
+.renovation-events-refresh:disabled { opacity: .45; cursor: wait; }
+.renovation-events-caption { margin: 3px 0 12px; font-size: 11px; color: var(--muted); }
+.renovation-events-empty { margin: 0; padding: 18px 14px; border: 1px dashed var(--border); border-radius: 5px; font-size: 12px; line-height: 1.7; color: var(--muted); }
+.renovation-events-list { list-style: none; padding: 0 4px 0 0; margin: 0; max-height: 380px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.renovation-events-list li + li { border-top: 1px solid var(--border); }
+.renovation-event { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; padding: 12px 10px; text-align: left; font-size: 12px; border-radius: 4px; overflow-wrap: anywhere; }
+.renovation-event:hover, .renovation-event[aria-pressed="true"] { background: #1c2834; }
+.renovation-event:focus-visible, .renovation-events-refresh:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.renovation-event-address { font-weight: 500; line-height: 1.5; }
+.renovation-event time, .renovation-event-previous, .renovation-event-note { color: var(--muted); font-size: 11px; }
+.renovation-event-status { display: flex; align-items: center; gap: 7px; }
 .renovation-results > p { padding: 16px; font-size: 12px; color: var(--muted); }
 .renovation-result { display: flex; gap: 10px; align-items: baseline; padding: 16px 22px; text-align: left; width: 100%; border-top: 1px solid var(--border); font-size: 13px; }
 .renovation-result:hover, .renovation-result[aria-pressed="true"] { background: #1c2834; }
@@ -787,6 +816,7 @@ body {
 @media (max-width: 760px) {
   .renovation-page { height: calc(var(--app-viewport-height, 100dvh) - 56px - var(--app-safe-area-top, 0px) - var(--app-safe-area-bottom, 0px)); min-height: 0; position: relative; }
   .renovation-sidebar { position: absolute; z-index: 5; inset: 56px 0 0; width: 100%; display: none; border: 0; padding-bottom: 16px; }
+  .renovation-sidebar.is-open { display: block; }
   .renovation-heading { padding-top: 16px; }
   .renovation-mobile-toggle { position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 8px; z-index: 6; padding: 10px 12px; border: 1px solid #405365; border-radius: 5px; background: var(--panel); font-size: 12px; min-height: 40px; }
   .renovation-map-caption { top: 15px; right: 10px; left: auto; max-width: 40%; }

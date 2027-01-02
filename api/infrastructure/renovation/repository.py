@@ -1,12 +1,13 @@
 from sqlalchemy import select, func, or_
 from domain.renovation import RenovationStatus, normalize_address
 from domain.rules import DomainError
+from infrastructure.features import read_features
 from .models import Building, History, SourceRecord, SyncState
 
 PUBLIC_FIELDS = ('id', 'address', 'latitude', 'longitude', 'district', 'area', 'status',
                  'planned_period', 'completed_at', 'demolished', 'source', 'source_url',
                  'original_url', 'evidence', 'coordinates_source_url', 'source_verified_at',
-                 'last_checked_at', 'created_at')
+                 'last_checked_at', 'created_at', 'status_is_inferred')
 
 
 def public_building(row):
@@ -36,6 +37,10 @@ class RenovationRepository:
     def __init__(self, sessions):
         self.sessions = sessions
 
+    async def enabled(self):
+        async with self.sessions() as session:
+            return (await read_features(session))['renovation']
+
     async def buildings(self, filters, limit, offset):
         clauses = conditions(filters)
         async with self.sessions() as session:
@@ -62,6 +67,27 @@ class RenovationRepository:
             total = await session.scalar(select(func.count()).select_from(History).where(History.building_id == building_id))
             return {'items': [{col.name: getattr(r, col.name) for col in History.__table__.columns} for r in rows],
                     'total': total, 'limit': limit, 'offset': offset}
+
+    async def events(self, limit, offset):
+        # Initial imports and changes of evidence alone are not status changes.
+        # Keep demolished buildings here: their disappearance from the map is an event.
+        clauses = (
+            History.previous_status.is_not(None),
+            or_(History.previous_status != History.status,
+                History.previous_demolished != History.demolished),
+        )
+        async with self.sessions() as session:
+            total = await session.scalar(select(func.count()).select_from(History).where(*clauses))
+            rows = (await session.execute(
+                select(History, Building.address)
+                .join(Building, Building.id == History.building_id)
+                .where(*clauses)
+                .order_by(History.detected_at.desc(), History.id.desc())
+                .limit(limit).offset(offset)
+            )).all()
+        return {'items': [{**{col.name: getattr(event, col.name) for col in History.__table__.columns},
+                           'address': address} for event, address in rows],
+                'total': total, 'limit': limit, 'offset': offset}
 
     async def statistics(self, filters):
         async with self.sessions() as session:

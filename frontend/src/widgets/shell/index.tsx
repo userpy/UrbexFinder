@@ -1,9 +1,19 @@
 "use client";
 import Link from "next/link";
-import { Compass, Map, Plus, Route, UserRound, ShieldCheck, Building2 } from "lucide-react";
+import {
+  Compass,
+  Map,
+  Plus,
+  Route,
+  UserRound,
+  ShieldCheck,
+  Building2,
+} from "lucide-react";
 import { useSession } from "@/entities/session";
+import { useFeatures } from "@/entities/features";
 export function Header() {
   const { user, loading, authError } = useSession();
+  const { features } = useFeatures();
   return (
     <>
       <header className="header">
@@ -14,12 +24,20 @@ export function Header() {
             <small>АТЛАС ЗАБЫТЫХ МЕСТ</small>
           </span>
         </Link>
-        <nav aria-busy={loading} style={{ visibility: loading ? "hidden" : "visible" }}>
+        <nav
+          aria-busy={loading}
+          style={{ visibility: loading ? "hidden" : "visible" }}
+        >
           <Link href="/">
             <Map size={16} />
             Карта
           </Link>
-          <Link href="/renovation"><Building2 size={16} aria-hidden="true" />Выселенки</Link>
+          {features?.renovation && (
+            <Link href="/renovation">
+              <Building2 size={16} aria-hidden="true" />
+              Выселенки
+            </Link>
+          )}
           {user && (
             <>
               <Link href="/routes">
@@ -40,7 +58,9 @@ export function Header() {
           )}
           <Link href={user ? "/account" : "/login"}>
             <UserRound size={16} />
-            {user ? `${user.name}${user.username ? ` · @${user.username}` : ""}` : "Войти"}
+            {user
+              ? `${user.name}${user.username ? ` · @${user.username}` : ""}`
+              : "Войти"}
           </Link>
         </nav>
       </header>

@@ -15,7 +15,7 @@ class Point4326(UserDefinedType):
 class Building(Base):
     __tablename__ = 'renovation_buildings'
     __table_args__ = (
-        CheckConstraint("status IN ('planned','in_progress','completed')", name='renovation_status'),
+        CheckConstraint("status IN ('unknown','planned','in_progress','completed')", name='renovation_status'),
         CheckConstraint('latitude BETWEEN 54.9 AND 56.5 AND longitude BETWEEN 36.7 AND 38.3', name='renovation_moscow_coordinates'),
         CheckConstraint("completed_at IS NULL OR status = 'completed'", name='renovation_completion'),
         CheckConstraint("NOT demolished OR status = 'completed'", name='renovation_demolition'),
@@ -31,6 +31,7 @@ class Building(Base):
     district = Column(String(100), nullable=False)  # Administrative district / округ
     area = Column(String(150), nullable=False)  # Municipal area / район
     status = Column(String(20), nullable=False)
+    status_is_inferred = Column(Boolean, nullable=False, server_default='false')
     planned_period = Column(String(150))
     completed_at = Column(Date)
     demolished = Column(Boolean, nullable=False, default=False)
@@ -62,6 +63,7 @@ class History(Base):
     building_id = Column(Integer, ForeignKey('renovation_buildings.id'), nullable=False, index=True)
     previous_status = Column(String(20))
     status = Column(String(20), nullable=False)
+    status_is_inferred = Column(Boolean, nullable=False, server_default='false')
     previous_demolished = Column(Boolean)
     demolished = Column(Boolean, nullable=False)
     source = Column(String(80), nullable=False)

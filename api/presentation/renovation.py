@@ -3,7 +3,12 @@ from fastapi import APIRouter, Depends, Query, Request
 from domain.renovation import RenovationStatus, parse_bbox
 from domain.rules import DomainError
 
-router = APIRouter(prefix='/api/renovation', tags=['renovation'])
+async def require_enabled(request: Request):
+    if not await request.app.state.renovation.enabled():
+        raise DomainError('Раздел «Выселенки» отключён администратором', 404)
+
+
+router = APIRouter(prefix='/api/renovation', tags=['renovation'], dependencies=[Depends(require_enabled)])
 
 
 def filters(
@@ -44,6 +49,11 @@ async def geojson(request: Request, filters: Filters, limit: Limit = 1000, offse
 @router.get('/statistics')
 async def statistics(request: Request, filters: Filters):
     return await request.app.state.renovation.statistics(filters)
+
+
+@router.get('/events')
+async def events(request: Request, limit: Limit = 20, offset: Offset = 0):
+    return await request.app.state.renovation.events(limit, offset)
 
 
 @router.get('/buildings/{building_id}')

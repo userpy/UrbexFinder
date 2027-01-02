@@ -8,7 +8,7 @@ from domain.rules import DomainError
 from application.users import public_user
 from application.kml import MAX_KML_BYTES
 from .schemas import Register, Login, TelegramMiniAppAuth, PlaceInput, Search, ReviewInput, ReportInput, Decision, UserUpdate, CategoryInput, DescriptionUpdate, AdminPlaceUpdate, ItineraryInput
-from .schemas import RatingInput
+from .schemas import RatingInput, FeatureUpdate
 
 router = APIRouter(prefix='/api')
 
@@ -286,6 +286,23 @@ async def content(id: int, ctx: Ctx):
 @router.post('/reports', status_code=201)
 async def report(data: ReportInput, ctx: Ctx):
     return await ctx[0].reviews.report(signed(ctx), data.model_dump())
+
+
+@router.get('/features')
+async def features(ctx: Ctx, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return await ctx[0].repo.features()
+
+
+@router.get('/admin/features')
+async def admin_features(ctx: Ctx, response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return await ctx[0].moderation.features(signed(ctx))
+
+
+@router.put('/admin/features/{key}')
+async def set_feature(key: str, data: FeatureUpdate, ctx: Ctx):
+    return await ctx[0].moderation.set_feature(signed(ctx), key, data.enabled)
 
 
 @router.get('/admin/{kind}')

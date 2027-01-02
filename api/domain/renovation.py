@@ -6,6 +6,7 @@ from enum import StrEnum
 
 
 class RenovationStatus(StrEnum):
+    unknown = 'unknown'
     planned = 'planned'
     in_progress = 'in_progress'
     completed = 'completed'

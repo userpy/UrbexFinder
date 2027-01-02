@@ -6,10 +6,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from .models import SyncState, Building
 from .sources import RenRadar, JsonFeed, USER_AGENT
+from .mosmap import MosMap
 from .records import Observation
 from .geocoding import geocode
 from .ingest import apply_observations
 from domain.renovation import normalize_address
+from infrastructure.features import read_features
 
 log = logging.getLogger(__name__)
 LOCK_ID = 734836217
@@ -17,6 +19,8 @@ LOCK_ID = 734836217
 
 def configured_sources(config):
     sources = []
+    if config.renovation_mosmap_enabled:
+        sources.append(MosMap())
     if config.renovation_renradar_enabled:
         sources.append(RenRadar())
     if config.renovation_feed_url:
@@ -38,11 +42,15 @@ async def synchronize(engine, config, *, force=False, sources=None):
         if not acquired:
             return {'busy': True}
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10), follow_redirects=False,
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=15), follow_redirects=False,
+                                         transport=httpx.AsyncHTTPTransport(retries=2),
                                          headers={'User-Agent': USER_AGENT + ' (' + config.origin + ')'}) as client:
                 for source in sources:
                     now = datetime.now(timezone.utc)
                     async with sessions.begin() as session:
+                        if not (await read_features(session))['renovation']:
+                            results['enabled'] = False
+                            break
                         state = await session.get(SyncState, source.name)
                         if state and not force and state.next_attempt_at and state.next_attempt_at > now:
                             continue
@@ -52,6 +60,7 @@ async def synchronize(engine, config, *, force=False, sources=None):
                         state.last_attempt_at = now
                         state.next_attempt_at = now + timedelta(days=1)
                     try:
+                        log.info('Renovation %s: synchronization started', source.name)
                         records, skipped = await source.collect(client)
                         # Reuse known exact-address coordinates before optional geocoding.
                         async with sessions() as session:
@@ -73,6 +82,12 @@ async def synchronize(engine, config, *, force=False, sources=None):
                         if not resolved:
                             raise ValueError('No records with verified building coordinates')
                         async with sessions.begin() as session:
+                            if not (await read_features(session))['renovation']:
+                                # A download may already be in progress when an admin disables the feature.
+                                state = await session.get(SyncState, source.name)
+                                state.next_attempt_at = None
+                                results['enabled'] = False
+                                break
                             count = await apply_observations(session, resolved)
                             state = await session.get(SyncState, source.name)
                             state.last_success_at = datetime.now(timezone.utc)

@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import json
+import logging
 from infrastructure.db.engine import create_request_engine
 from infrastructure.renovation.worker import synchronize, run_worker
 from .config import Settings
@@ -23,6 +24,9 @@ async def run(args):
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO)
+    # HTTP request logs can expose credentials in operator-configured feed URLs.
+    logging.getLogger('httpx').setLevel(logging.WARNING)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--force', action='store_true', help='Ignore the persisted daily schedule')

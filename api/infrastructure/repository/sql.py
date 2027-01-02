@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert as pg_insert
 from domain.rules import DomainError
 from infrastructure.db.locations import component_filter, resolve_locations
 from infrastructure.db.models import MODELS, Place, Favorite, Category, Itinerary
+from infrastructure.db.models import FeatureSetting
+from infrastructure.features import read_features
 
 
 async def serialize(obj):
@@ -29,6 +31,13 @@ class SqlRepository:
         self.session = session
         self.text_search = search
         self._text_matches = {}
+
+    async def features(self):
+        return await read_features(self.session)
+
+    async def set_feature(self, key, enabled):
+        await self.session.execute(pg_insert(FeatureSetting).values(key=key, enabled=enabled)
+                                  .on_conflict_do_update(index_elements=['key'], set_={'enabled': enabled}))
 
     async def nonexistent_state(self, place_id, user_id=None):
         count = await self.session.scalar(text(

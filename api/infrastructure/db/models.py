@@ -7,6 +7,12 @@ from sqlalchemy.orm import declarative_base
 Base = declarative_base()
 
 
+class FeatureSetting(Base):
+    __tablename__ = 'web_feature_settings'
+    key = Column(String(80), primary_key=True)
+    enabled = Column(Boolean, nullable=False)
+
+
 class User(Base):
     __tablename__ = 'web_users'
     deleted = Column(Boolean, nullable=False, server_default='false')
